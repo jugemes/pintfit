@@ -1117,6 +1117,8 @@
   function paintPublic() {
     const on = !!(S.profile && S.profile.tier_public);
     $('#pubLinkBox').hidden = !on;
+    $('#inviteTierBox').hidden = !on;
+    paintInvite();
     if (on) {
       $('#pubLink').value = publicUrl();
       $('#pubOpen').href = publicUrl();
@@ -1235,6 +1237,35 @@
       btn.disabled = false;
     }
   });
+  // ---------- 友達に紹介 ----------
+  const APP_URL = `${location.origin}${location.pathname}`;
+  function inviteText() {
+    let t = `飲んだ量・時間・お店を記録できる「Pintfit」っていうアプリ使ってるよ。飲みカレンダーとお店のティア表が作れる🍺\n${APP_URL}`;
+    if (S.profile && S.profile.tier_public && $('#inviteTier').checked) t += `\n\nわたしのお店ティア表はこちら\n${publicUrl()}`;
+    return t;
+  }
+  function paintInvite() {
+    $('#inviteLine').href = `https://line.me/R/share?text=${encodeURIComponent(inviteText())}`;
+  }
+  $('#inviteTier').addEventListener('change', paintInvite);
+  async function copyInvite() {
+    try {
+      await navigator.clipboard.writeText(inviteText());
+      toast('紹介文をコピーしました。LINEやメールに貼り付けて送ってください');
+    } catch (_) {
+      prompt('この紹介文をコピーして送ってください', inviteText());
+    }
+  }
+  $('#inviteCopy').addEventListener('click', copyInvite);
+  $('#inviteShare').addEventListener('click', async () => {
+    if (!navigator.share) { copyInvite(); return; }
+    try {
+      await navigator.share({ title: 'Pintfit', text: inviteText() });
+    } catch (e) {
+      if (!(e && e.name === 'AbortError')) copyInvite();
+    }
+  });
+
   $('#pubCopy').addEventListener('click', async () => {
     const url = publicUrl();
     try {

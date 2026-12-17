@@ -9,10 +9,20 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Pintfit">
 <title>Pintfit</title>
+<meta name="description" content="飲んだ量・時間・お店をサクッと記録。飲みカレンダーとお店のティア表で、自分の飲みっぷりを振り返るアプリです。">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Pintfit">
+<meta property="og:title" content="Pintfit｜飲みの記録とお店ティア表">
+<meta property="og:description" content="飲んだ量・時間・お店をサクッと記録。飲みカレンダーとお店のティア表で、自分の飲みっぷりを振り返るアプリです。">
+<meta property="og:url" content="https://jugemes.github.io/pintfit/">
+<meta property="og:image" content="https://jugemes.github.io/pintfit/icons/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="manifest.json?v=1">
 <link rel="icon" type="image/png" href="icons/icon-192.png?v=1">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=1">
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
 
@@ -186,6 +196,17 @@
     <p class="hint" id="setEmail"></p>
 
     <section class="set-sec">
+      <h4>友達に紹介する</h4>
+      <p class="hint">Pintfit のURLと紹介文を送れます。送られた人は、自分で登録して使い始められます（あなたの記録は見えません）。</p>
+      <label class="switch" id="inviteTierBox" hidden><input type="checkbox" id="inviteTier" checked><span>公開中の自分のティア表も添える</span></label>
+      <button type="button" class="btn primary wide" id="inviteShare">友達に紹介する</button>
+      <div class="row2">
+        <a class="btn link-as-btn line-btn" id="inviteLine" target="_blank" rel="noopener">LINEで送る</a>
+        <button type="button" class="btn" id="inviteCopy">紹介文をコピー</button>
+      </div>
+    </section>
+
+    <section class="set-sec">
       <h4>ティア表の公開</h4>
       <p class="hint">公開すると、URLを知っている人と「みんなのティア表」で、あなたのお店ティア表（店名・エリア・点数）が見られます。飲んだ量やひとことは公開されません。</p>
       <label class="field"><span>表示名</span><input type="text" id="pubName" maxlength="30" placeholder="名無しの酒呑み"></label>
@@ -237,6 +258,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=1"></script>
-<script src="app.js?v=22"></script>
+<script src="app.js?v=23"></script>
 </body>
 </html>
