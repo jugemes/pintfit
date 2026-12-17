@@ -373,3 +373,4 @@ h1, h2, h3 { margin: 0; }
 }
 .line-body { flex: 1; min-width: 0; }
 .line-body p { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+.hop-line { display: grid; grid-template-columns: 1fr 128px; gap: 8px; }
