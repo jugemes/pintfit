@@ -454,3 +454,6 @@ a.shop-card { text-decoration: none; color: var(--ink); }
 .pk-row b { display: block; }
 .pk-row small { display: block; color: var(--muted); font-size: 12px; }
 .pk-del { min-height: 40px; padding: 0 14px; box-shadow: none; }
+.hist-row.now { background: var(--card); border-radius: 8px; padding-left: 6px; }
+.hist-now { display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 999px; background: var(--ink); color: var(--foam); font-size: 11px; vertical-align: 2px; }
+.hist-change { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1.5px solid var(--ink); border-radius: 999px; background: var(--amber-soft); color: var(--ink); font-weight: 700; font-size: 11px; }

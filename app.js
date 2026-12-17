@@ -925,17 +925,24 @@
   }
   function renderHistory(shop) {
     const box = $('#shopHistory');
+    // 入力した順（古い順）に並べる。いちばん下が今の評価
     const list = shop ? S.reviews.filter((r) => r.shop_id === shop.id)
-      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at)) : [];
+      .sort((a, b) => new Date(a.created_at) - new Date(b.created_at)) : [];
     box.hidden = !list.length;
-    box.innerHTML = `<h4>評価の履歴（${list.length}回）</h4>` + list.map((r) => {
-      const a = shopAvg(normShop(r));
-      const d = new Date(r.created_at);
-      return `<div class="hist-row"><span class="badge ${tierOf(a)}">${tierOf(a)}</span><div>`
-        + `<b>${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}　平均 ${a.toFixed(1)}</b>`
-        + `<small>味 ${r.score_taste}・雰囲気 ${r.score_vibe}・コスパ ${r.score_value}</small>`
-        + (r.comment ? `<small>${esc(r.comment)}</small>` : '') + '</div></div>';
-    }).join('');
+    let prevTier = null;
+    box.innerHTML = `<h4>評価の履歴（${list.length}回）</h4><p class="hint">上から入力した順です。いちばん下が今の評価です</p>`
+      + list.map((r, i) => {
+        const a = shopAvg(normShop(r));
+        const t = tierOf(a);
+        const d = new Date(r.created_at);
+        const change = prevTier && prevTier !== t ? `<span class="hist-change">${prevTier} → ${t}</span>` : '';
+        prevTier = t;
+        const last = i === list.length - 1;
+        return `<div class="hist-row${last ? ' now' : ''}"><span class="badge ${t}">${t}</span><div>`
+          + `<b>${i + 1}回目　${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${hm(d)}${last ? '<span class="hist-now">今の評価</span>' : ''}</b>`
+          + `<small>平均 ${a.toFixed(1)}（味 ${r.score_taste}・雰囲気 ${r.score_vibe}・コスパ ${r.score_value}）${change}</small>`
+          + (r.comment ? `<small>${esc(r.comment)}</small>` : '') + '</div></div>';
+      }).join('');
   }
 
   // 新しく入れた店名が登録済みなら、そのお店の今の評価を開く
