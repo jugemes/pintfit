@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.json?v=1">
 <link rel="icon" type="image/png" href="icons/icon-192.png?v=1">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=1">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 
@@ -34,6 +34,11 @@
       <p id="authMsg" class="msg" role="alert"></p>
       <button type="submit" class="btn primary wide" id="authSubmit">ログイン</button>
     </form>
+    <div id="passkeyLoginBox" class="passkey-login" hidden>
+      <span class="or">または</span>
+      <button type="button" class="btn wide" id="passkeyLogin">パスキーでログイン</button>
+      <p class="hint">顔・指紋・端末のロック解除でログインできます。先にパスワードでログインして「設定」から登録してください</p>
+    </div>
   </div>
 </section>
 
@@ -215,6 +220,17 @@
     </section>
 
     <section class="set-sec">
+      <h4>パスキー</h4>
+      <div id="passkeyBox" hidden>
+        <p class="hint">この端末の顔認証・指紋・画面ロックでログインできるようにします。スマホとPCで使うときは、それぞれで登録してください。</p>
+        <div id="passkeyList"></div>
+        <p id="passkeyMsg" class="msg" role="alert"></p>
+        <button type="button" class="btn primary wide" id="passkeyAdd">この端末でパスキーを登録</button>
+      </div>
+      <p class="hint" id="passkeyNo" hidden>このブラウザはパスキーに対応していません。</p>
+    </section>
+
+    <section class="set-sec">
       <button type="button" class="btn wide" id="logoutBtn">ログアウト</button>
     </section>
   </div>
@@ -224,6 +240,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=1"></script>
-<script src="app.js?v=15"></script>
+<script src="app.js?v=16"></script>
 </body>
 </html>

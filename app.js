@@ -2,7 +2,11 @@
   'use strict';
 
   const cfg = window.PINTFIT_CONFIG;
-  const sb = window.supabase.createClient(cfg.url, cfg.key);
+  // パスキーは Supabase ではまだベータ。古い版では明示的にオンにする必要があったので、念のため指定しておく
+  const sb = window.supabase.createClient(cfg.url, cfg.key, { auth: { experimental: { passkey: true } } });
+  // このブラウザと読み込んだ Supabase の部品が、パスキーに対応しているか
+  const PASSKEY_OK = !!(window.PublicKeyCredential && sb.auth && typeof sb.auth.signInWithPasskey === 'function'
+    && typeof sb.auth.registerPasskey === 'function');
 
   // ---------- 小道具 ----------
   const $ = (s) => document.querySelector(s);
@@ -130,7 +134,15 @@
 
   // ---------- メッセージ ----------
   function msg(e) {
-    const m = (e && e.message) || String(e);
+    const m = [(e && e.code) || '', (e && e.name) || '', (e && e.message) || String(e)].join(' ');
+    if (/NotAllowedError|AbortError|cancel/i.test(m)) return 'パスキーの操作が取り消されたか、時間切れになりました';
+    if (/passkey_disabled/i.test(m)) return 'Supabase でパスキーがまだ有効になっていません';
+    if (/does not support WebAuthn/i.test(m)) return 'このブラウザではパスキーを使えません';
+    if (/webauthn_credential_exists|InvalidStateError/i.test(m)) return 'この端末のパスキーはもう登録されています';
+    if (/webauthn_credential_not_found/i.test(m)) return 'このパスキーは登録されていません。パスワードでログインしてから「設定」で登録してください';
+    if (/webauthn_challenge_(expired|not_found)/i.test(m)) return '時間切れです。もう一度お試しください';
+    if (/webauthn_verification_failed|SecurityError|RP ID|relying party/i.test(m)) return 'パスキーを確かめられませんでした（Supabase のパスキー設定の URL を確認してください）';
+    if (/too_many_passkeys/i.test(m)) return '登録できるパスキーの数を超えています。使っていないものを削除してください';
     if (/Invalid login credentials/i.test(m)) return 'メールアドレスかパスワードが違います';
     if (/already registered|already been registered|already exists/i.test(m)) return 'このメールアドレスは登録済みです。ログインしてください';
     if (/at least 6|Password should/i.test(m)) return 'パスワードは6文字以上にしてください';
@@ -159,6 +171,7 @@
     S.authMode = b.dataset.auth;
     $$('[data-auth]').forEach((x) => x.classList.toggle('on', x === b));
     $('#authSubmit').textContent = S.authMode === 'login' ? 'ログイン' : '登録してはじめる';
+    $('#passkeyLoginBox').hidden = !PASSKEY_OK || S.authMode !== 'login';
     $('#authPw').autocomplete = S.authMode === 'login' ? 'current-password' : 'new-password';
     $('#authMsg').textContent = '';
   }));
@@ -1020,6 +1033,81 @@
       $('#pubOpen').href = publicUrl();
     }
   }
+  // ---------- パスキー ----------
+  $('#passkeyLoginBox').hidden = !PASSKEY_OK;
+  $('#passkeyLogin').addEventListener('click', async () => {
+    const m = $('#authMsg');
+    const btn = $('#passkeyLogin');
+    m.className = 'msg'; m.textContent = '';
+    btn.disabled = true;
+    try {
+      const { error } = await sb.auth.signInWithPasskey();
+      if (error) throw error;
+      // ログインできたら、画面の切り替えはログイン状態の変化で自動で行われる
+    } catch (e) {
+      m.textContent = msg(e);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  async function refreshPasskeys() {
+    const box = $('#passkeyBox');
+    box.hidden = !PASSKEY_OK;
+    $('#passkeyNo').hidden = PASSKEY_OK;
+    if (!PASSKEY_OK) return;
+    const list = $('#passkeyList');
+    $('#passkeyMsg').className = 'msg';
+    $('#passkeyMsg').textContent = '';
+    list.innerHTML = '<p class="hint">確認しています…</p>';
+    try {
+      const { data, error } = await sb.auth.passkey.list();
+      if (error) throw error;
+      const keys = Array.isArray(data) ? data : (data && (data.passkeys || data.items)) || [];
+      list.innerHTML = keys.length
+        ? keys.map((k) => {
+          const d = k.created_at ? new Date(k.created_at) : null;
+          const used = k.last_used_at ? new Date(k.last_used_at) : null;
+          return `<div class="pk-row"><div><b>${esc(k.friendly_name || 'パスキー')}</b>`
+            + `<small>${d ? `登録 ${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}` : ''}${used ? `・最後に使用 ${used.getMonth() + 1}/${used.getDate()}` : ''}</small></div>`
+            + `<button type="button" class="btn danger pk-del" data-pk="${esc(k.id)}">削除</button></div>`;
+        }).join('')
+        : '<p class="hint">まだ登録されていません</p>';
+    } catch (e) {
+      list.innerHTML = '';
+      $('#passkeyMsg').textContent = msg(e);
+    }
+  }
+  $('#passkeyAdd').addEventListener('click', async () => {
+    const m = $('#passkeyMsg');
+    const btn = $('#passkeyAdd');
+    m.className = 'msg'; m.textContent = '';
+    btn.disabled = true;
+    try {
+      const { error } = await sb.auth.registerPasskey();
+      if (error) throw error;
+      await refreshPasskeys();
+      $('#passkeyMsg').className = 'msg ok';
+      $('#passkeyMsg').textContent = 'パスキーを登録しました。次からログイン画面の「パスキーでログイン」が使えます';
+    } catch (e) {
+      m.textContent = msg(e);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  $('#passkeyList').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('[data-pk]');
+    if (!b || !confirm('このパスキーを削除しますか？')) return;
+    try {
+      const { error } = await sb.auth.passkey.delete({ passkeyId: b.dataset.pk });
+      if (error) throw error;
+      await refreshPasskeys();
+      toast('パスキーを削除しました');
+    } catch (e) {
+      $('#passkeyMsg').textContent = msg(e);
+    }
+  });
+
   function openSettings() {
     $('#setEmail').textContent = S.user && S.user.email ? `ログイン中：${S.user.email}` : '';
     $('#pubName').value = S.profile ? S.profile.display_name : '';
@@ -1028,6 +1116,7 @@
     $('#pubMsg').textContent = '';
     paintPublic();
     refreshMfa();
+    refreshPasskeys();
     showSheet('#settingsSheet');
   }
 

@@ -444,3 +444,13 @@ a.shop-card { text-decoration: none; color: var(--ink); }
 .hist-row .badge.D { background: #efe4cc; }
 .hist-row b { display: block; }
 .hist-row small { display: block; color: var(--muted); }
+
+/* パスキー */
+.passkey-login { margin-top: 14px; }
+.passkey-login .or { display: block; text-align: center; color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+.passkey-login .hint { margin: 8px 0 0; }
+.pk-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1.5px dashed var(--line); }
+.pk-row > div { flex: 1; min-width: 0; }
+.pk-row b { display: block; }
+.pk-row small { display: block; color: var(--muted); font-size: 12px; }
+.pk-del { min-height: 40px; padding: 0 14px; box-shadow: none; }
