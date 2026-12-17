@@ -18,9 +18,15 @@
   const DAY_START_H = 5;
   const dayKeyOf = (d) => ymd(new Date(d.getTime() - DAY_START_H * 3600e3));
   const todayKey = () => dayKeyOf(new Date());
-  // 0:00〜4:59 は「翌0:30」のように表示する
-  const timeLabel = (d) => (d.getHours() < DAY_START_H ? `<small>翌</small>${hm(d)}` : hm(d));
-  const addHour = (t, n) => { const [h, m] = (t || '20:00').split(':').map(Number); return `${pad((h + n + 24) % 24)}:${pad(m)}`; };
+  // 0:00〜4:59 は前の日の夜の続きなので「25:30」のように 24 を足して表す
+  const MAX_H = 24 + DAY_START_H - 1; // 28時（朝4時台）まで
+  const nhm = (d) => `${pad(d.getHours() + (d.getHours() < DAY_START_H ? 24 : 0))}:${pad(d.getMinutes())}`;
+  const timeLabel = nhm;
+  const addHour = (t, n) => {
+    let [h, m] = (t || '20:00').split(':').map(Number);
+    if (h < DAY_START_H) h += 24;
+    return `${pad(Math.min(h + n, MAX_H))}:${pad(m)}`;
+  };
   const byTime = (a, b) => (a._d - b._d) || String(a.created_at || '').localeCompare(String(b.created_at || ''));
   const parseYmd = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
   const WD = ['日', '月', '火', '水', '木', '金', '土'];
@@ -519,6 +525,16 @@
       + '</div></div>';
   }
 
+  function timePickHtml(time) {
+    let [h, m] = (time || '20:00').split(':').map(Number);
+    if (h < DAY_START_H) h += 24;
+    const hours = [];
+    for (let i = DAY_START_H; i <= MAX_H; i++) hours.push(`<option value="${i}"${i === h ? ' selected' : ''}>${i}</option>`);
+    const mins = [];
+    for (let i = 0; i < 60; i++) mins.push(`<option value="${i}"${i === m ? ' selected' : ''}>${pad(i)}</option>`);
+    return `<div class="time-pick"><select data-th aria-label="時">${hours.join('')}</select><b>:</b><select data-tm aria-label="分">${mins.join('')}</select></div>`;
+  }
+
   function renderForm() {
     const f = S.form;
     const multi = f.shops.length > 1;
@@ -528,7 +544,7 @@
       + '<div class="place-time">'
       + `<label class="field"><span>${multi ? `${si + 1}軒目` : '場所'}</span>`
       + `<input type="text" list="placeList" maxlength="60" data-place value="${esc(sh.place)}" placeholder="${si === 0 ? '店名・自宅など' : '店名'}"></label>`
-      + `<label class="field"><span>${multi ? '入った時刻' : '時刻'}</span><input type="time" data-time value="${esc(sh.time)}" required></label>`
+      + `<div class="field"><span>${multi ? '入った時刻' : '時刻'}</span>${timePickHtml(sh.time)}</div>`
       + '</div><p class="night-hint" hidden></p>'
       + `<div class="field"><span>飲んだお酒と杯数</span>`
       + sh.lines.map((ln, li) => `<div data-li="${li}">${lineHtml(ln, edit ? li > 0 : sh.lines.length > 1)}</div>`).join('')
@@ -544,12 +560,12 @@
     $$('#shopBlocks .hop-block').forEach((block) => {
       const sh = S.form.shops[Number(block.dataset.si)];
       const p = block.querySelector('.night-hint');
-      const h = sh && sh.time ? Number(sh.time.split(':')[0]) : 99;
-      if (!date || !(h < DAY_START_H)) { p.hidden = true; return; }
+      const [h, mi] = sh && sh.time ? sh.time.split(':').map(Number) : [0, 0];
+      if (!date || h < 24) { p.hidden = true; return; }
       const d = parseYmd(date);
       const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
       p.hidden = false;
-      p.textContent = `${d.getMonth() + 1}/${d.getDate()}の夜の続き（${next.getMonth() + 1}/${next.getDate()} の ${sh.time}）として、カレンダーの ${d.getMonth() + 1}/${d.getDate()} に入ります`;
+      p.textContent = `${sh.time} = ${next.getMonth() + 1}/${next.getDate()} の朝 ${h - 24}:${pad(mi)}。${d.getMonth() + 1}/${d.getDate()}の夜の続きとして、カレンダーの ${d.getMonth() + 1}/${d.getDate()} に入ります`;
     });
   }
   $('#dDate').addEventListener('input', () => nightHints());
@@ -604,7 +620,12 @@
     const { sh, ln } = where(t);
     if (!sh) return;
     if (t.matches('[data-place]')) { sh.place = t.value; return; }
-    if (t.matches('[data-time]')) { sh.time = t.value; nightHints(); return; }
+    if (t.matches('[data-th], [data-tm]')) {
+      const box = t.closest('.time-pick');
+      sh.time = `${pad(Number(box.querySelector('[data-th]').value))}:${pad(Number(box.querySelector('[data-tm]').value))}`;
+      nightHints();
+      return;
+    }
     if (!ln) return;
     if (t.dataset.f === 'ml') ln.ml = t.value === '' ? '' : Number(t.value);
     if (t.dataset.f === 'abv') ln.abv = t.value === '' ? '' : Number(t.value);
@@ -641,13 +662,13 @@
     const n = new Date();
     const sameDay = S.drinks.filter((r) => r._day === d);
     const last = sameDay.length ? sameDay[sameDay.length - 1]._d : null;
-    if (!last) return d === todayKey() ? hm(n) : '20:00';
-    if (d === todayKey() && n > last) return hm(n);
+    if (!last) return d === todayKey() ? nhm(n) : '20:00';
+    if (d === todayKey() && n > last) return nhm(n);
     for (const add of (d === todayKey() ? [60e3] : [3600e3, 60e3])) {
       const c = new Date(last.getTime() + add);
-      if (dayKeyOf(c) === d) return hm(c);
+      if (dayKeyOf(c) === d) return nhm(c);
     }
-    return '04:59';
+    return `${MAX_H}:59`;
   }
 
   function openDrink(rec, day) {
@@ -661,7 +682,7 @@
     if (rec) {
       $('#dDate').value = rec._day;
       $('#dNote').value = rec.note || '';
-      S.form = { shops: [{ place: rec.place || '', time: hm(rec._d), lines: [{
+      S.form = { shops: [{ place: rec.place || '', time: nhm(rec._d), lines: [{
         kind: rec.kind, ml: rec.volume_ml, abv: rec.abv, cups: rec.cups, custom: !sizesFor(rec.kind).some((s) => s.ml === rec.volume_ml),
       }] }] };
     } else {
@@ -689,9 +710,9 @@
     for (let si = 0; si < S.form.shops.length; si++) {
       const sh = S.form.shops[si];
       if (!/^\d{1,2}:\d{2}/.test(sh.time || '')) { m.textContent = `${S.form.shops.length > 1 ? si + 1 + '軒目の' : ''}時刻を入れてください`; return; }
-      const [h, mi] = sh.time.split(':').map(Number);
-      // 0:00〜4:59 は、その日の夜の続き（カレンダー上は翌日の日付）として保存する
-      const dayAdd = h < DAY_START_H ? 1 : 0;
+      let [h, mi] = sh.time.split(':').map(Number);
+      // 24時〜28時は、その日の夜の続き（実際は次の日の 0時〜4時）として保存する
+      if (h < DAY_START_H) h += 24;
       // 同じお店の中のお酒は、入力した順に 1 分ずつずらす
       for (let li = 0; li < sh.lines.length; li++) {
         const ln = sh.lines[li];
@@ -699,7 +720,7 @@
         const abv = Number(ln.abv);
         if (!(ml > 0 && ml <= 5000)) { m.textContent = `${ln.kind}の量は1〜5000mlで入れてください`; return; }
         if (ln.abv === '' || !(abv >= 0 && abv <= 100)) { m.textContent = `${ln.kind}の度数は0〜100%で入れてください`; return; }
-        const t = new Date(Y, M - 1, D + dayAdd, h, mi + li);
+        const t = new Date(Y, M - 1, D, h, mi + li);
         rows.push({
           drunk_at: t.toISOString(),
           kind: ln.kind, volume_ml: ml, abv: Math.round(abv * 10) / 10, cups: ln.cups,
@@ -829,7 +850,7 @@
 
     const bands = [
       { label: '昼（〜15時）', v: 0 }, { label: '夕方（15〜18時）', v: 0 }, { label: '夜（18〜21時）', v: 0 },
-      { label: '遅め（21〜24時）', v: 0 }, { label: '深夜（0〜5時）', v: 0 },
+      { label: '遅め（21〜24時）', v: 0 }, { label: '深夜（24時〜）', v: 0 },
     ];
     list.forEach((r) => {
       const h = r._d.getHours();
@@ -839,7 +860,7 @@
     html += `<h2 class="sec-title">飲んだ時間帯</h2><div class="bars card bars-wide">${barRows(bands, fmtMl)}</div>`;
 
     const wd = WD.map((w) => ({ label: w + '曜', v: 0 }));
-    list.forEach((r) => { wd[r._d.getDay()].v += vol(r); });
+    list.forEach((r) => { wd[parseYmd(r._day).getDay()].v += vol(r); });
     html += `<h2 class="sec-title">曜日ごと</h2><div class="bars card">${barRows(wd, fmtMl)}</div>`;
 
     const places = new Map();

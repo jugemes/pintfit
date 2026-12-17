@@ -459,6 +459,8 @@ a.shop-card { text-decoration: none; color: var(--ink); }
 .hist-now { display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 999px; background: var(--ink); color: var(--foam); font-size: 11px; vertical-align: 2px; }
 .hist-change { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1.5px solid var(--ink); border-radius: 999px; background: var(--amber-soft); color: var(--ink); font-weight: 700; font-size: 11px; }
 
-.place-time { display: grid; grid-template-columns: 1fr 112px; gap: 8px; }
-.place-time input[type="time"] { padding: 10px 6px; }
+.place-time { display: grid; grid-template-columns: 1fr 136px; gap: 8px; }
+.time-pick { display: flex; align-items: center; gap: 2px; }
+.time-pick select { flex: 1; min-width: 0; padding: 10px 4px; text-align: center; text-align-last: center; font-variant-numeric: tabular-nums; }
+.time-pick b { flex: none; }
 .night-hint { margin: -6px 0 12px; padding: 6px 10px; border-radius: 8px; background: var(--amber-soft); font-size: 13px; font-weight: 700; }
