@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.json?v=1">
 <link rel="icon" type="image/png" href="icons/icon-192.png?v=1">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=1">
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
 
@@ -139,10 +139,7 @@
       <h3 id="drinkTitle">飲んだお酒を記録</h3>
       <button type="button" class="link-btn" data-close>閉じる</button>
     </div>
-    <div class="row2">
-      <label class="field"><span>日付</span><input type="date" id="dDate" required></label>
-      <label class="field"><span>時刻</span><input type="time" id="dTime" required></label>
-    </div>
+    <label class="field"><span>日付（朝5時までは前の日の夜として記録されます）</span><input type="date" id="dDate" required></label>
     <div class="field" id="hopField"><span>何軒行った？</span><div class="chips" id="hopChips"></div></div>
     <div id="shopBlocks"></div>
     <datalist id="placeList"></datalist>
@@ -240,6 +237,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=1"></script>
-<script src="app.js?v=17"></script>
+<script src="app.js?v=18"></script>
 </body>
 </html>

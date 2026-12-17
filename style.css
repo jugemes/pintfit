@@ -254,7 +254,8 @@ h1, h2, h3 { margin: 0; }
   min-height: 56px; padding: 10px 4px;
   border: 0; border-top: 1.5px dashed var(--line); background: none;
 }
-.entry-time { font-weight: 700; font-variant-numeric: tabular-nums; width: 3.2em; flex: none; }
+.entry-time { font-weight: 700; font-variant-numeric: tabular-nums; width: 3.6em; flex: none; }
+.entry-time small { font-size: 11px; }
 .entry-main { flex: 1; min-width: 0; }
 .entry-main b { display: block; }
 .entry-main small { display: block; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -457,3 +458,6 @@ a.shop-card { text-decoration: none; color: var(--ink); }
 .hist-row.now { background: var(--card); border-radius: 8px; padding-left: 6px; }
 .hist-now { display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 999px; background: var(--ink); color: var(--foam); font-size: 11px; vertical-align: 2px; }
 .hist-change { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1.5px solid var(--ink); border-radius: 999px; background: var(--amber-soft); color: var(--ink); font-weight: 700; font-size: 11px; }
+
+.place-time { display: grid; grid-template-columns: 1fr 112px; gap: 8px; }
+.place-time input[type="time"] { padding: 10px 6px; }

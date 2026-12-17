@@ -15,6 +15,12 @@
   const pad = (n) => String(n).padStart(2, '0');
   const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const DAY_START_H = 5;
+  const dayKeyOf = (d) => ymd(new Date(d.getTime() - DAY_START_H * 3600e3));
+  const todayKey = () => dayKeyOf(new Date());
+  // 0:00〜4:59 は「翌0:30」のように表示する
+  const timeLabel = (d) => (d.getHours() < DAY_START_H ? `<small>翌</small>${hm(d)}` : hm(d));
+  const addHour = (t, n) => { const [h, m] = (t || '20:00').split(':').map(Number); return `${pad((h + n + 24) % 24)}:${pad(m)}`; };
   const parseYmd = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
   const WD = ['日', '月', '火', '水', '木', '金', '土'];
   const vol = (r) => r.volume_ml * r.cups;
@@ -121,7 +127,7 @@
     shops: [],
     tab: 'cal',
     calY: now0.getFullYear(), calM: now0.getMonth(),
-    sel: ymd(now0),
+    sel: dayKeyOf(now0),
     statMode: 'month', statY: now0.getFullYear(), statM: now0.getMonth(),
     authMode: 'login',
     editDrink: null, form: { shops: [] },
@@ -285,7 +291,7 @@
     return {
       ...r,
       volume_ml: Number(r.volume_ml), abv: Number(r.abv), cups: Number(r.cups) || 1,
-      _d: d, _day: ymd(d),
+      _d: d, _day: dayKeyOf(d),
     };
   }
   function normShop(s) {
@@ -397,7 +403,7 @@
     const map = byDayMap(S.drinks);
     const startW = new Date(y, m, 1).getDay();
     const days = new Date(y, m + 1, 0).getDate();
-    const today = ymd(new Date());
+    const today = todayKey();
     const firstKey = ymd(startDay());
 
     let html = WD.map((w, i) => `<div class="wd${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}">${w}</div>`).join('');
@@ -441,7 +447,7 @@
     const title = `${d.getMonth() + 1}月${d.getDate()}日（${WD[d.getDay()]}）`;
     let html = `<h3>${title}</h3>`;
     if (!v) {
-      const text = S.sel > ymd(new Date()) ? 'まだ先の日です'
+      const text = S.sel > todayKey() ? 'まだ先の日です'
         : S.sel < ymd(startDay()) ? '登録する前の日です（休肝日には数えません）'
           : '記録はありません。休肝日です';
       html += `<p class="empty">${text}</p>`;
@@ -460,7 +466,7 @@
         + `<p>ビール換算 <b>${fmtMl(beerMl(v.g))}</b>（実際に飲んだ量 ${fmtMl(v.ml)}）／ WINライン ビール${LINE_L}L</p></div></div>`;
       const items = v.items.slice().sort((a, b) => a._d - b._d);
       html += items.map((r) => `<button type="button" class="entry" data-drink="${esc(r.id)}">`
-        + `<span class="entry-time">${hm(r._d)}</span>`
+        + `<span class="entry-time">${timeLabel(r._d)}</span>`
         + `<span class="entry-main"><b>${esc(r.kind)}　${fmtMl(r.volume_ml)}${r.cups > 1 ? ' × ' + r.cups : ''}</b>`
         + `<small>${esc([r.place, r.note].filter(Boolean).join(' ／ ') || r.abv + '%')}</small></span>`
         + `<span class="entry-g">${fmtG(alc(r))}</span></button>`).join('');
@@ -518,8 +524,11 @@
     const edit = !!S.editDrink;
     $$('[data-hops]').forEach((b) => b.classList.toggle('on', Number(b.dataset.hops) === f.shops.length));
     $('#shopBlocks').innerHTML = f.shops.map((sh, si) => `<div class="hop-block" data-si="${si}">`
+      + '<div class="place-time">'
       + `<label class="field"><span>${multi ? `${si + 1}軒目` : '場所'}</span>`
       + `<input type="text" list="placeList" maxlength="60" data-place value="${esc(sh.place)}" placeholder="${si === 0 ? '店名・自宅など' : '店名'}"></label>`
+      + `<label class="field"><span>${multi ? '入った時刻' : '時刻'}</span><input type="time" data-time value="${esc(sh.time)}" required></label>`
+      + '</div>'
       + `<div class="field"><span>飲んだお酒と杯数</span>`
       + sh.lines.map((ln, li) => `<div data-li="${li}">${lineHtml(ln, !edit && sh.lines.length > 1)}</div>`).join('')
       + (edit ? '' : `<button type="button" class="btn add-line" data-add>＋ お酒を追加</button>`)
@@ -548,7 +557,8 @@
     const b = ev.target.closest('[data-hops]'); if (!b) return;
     const n = Number(b.dataset.hops);
     const shops = S.form.shops;
-    while (shops.length < n) shops.push({ place: '', lines: [defaultLine()] });
+    // 次のお店の時刻は、前のお店の 1 時間後を最初に入れておく（あとで直せる）
+    while (shops.length < n) shops.push({ place: '', time: addHour(shops[shops.length - 1].time, 1), lines: [defaultLine()] });
     shops.length = n;
     renderForm();
   });
@@ -576,6 +586,7 @@
     const { sh, ln } = where(t);
     if (!sh) return;
     if (t.matches('[data-place]')) { sh.place = t.value; return; }
+    if (t.matches('[data-time]')) { sh.time = t.value; return; }
     if (!ln) return;
     if (t.dataset.f === 'ml') ln.ml = t.value === '' ? '' : Number(t.value);
     if (t.dataset.f === 'abv') ln.abv = t.value === '' ? '' : Number(t.value);
@@ -614,18 +625,20 @@
     fillPlaceList();
     if (rec) {
       $('#dDate').value = rec._day;
-      $('#dTime').value = hm(rec._d);
       $('#dNote').value = rec.note || '';
-      S.form = { shops: [{ place: rec.place || '', lines: [{
+      S.form = { shops: [{ place: rec.place || '', time: hm(rec._d), lines: [{
         kind: rec.kind, ml: rec.volume_ml, abv: rec.abv, cups: rec.cups, custom: !sizesFor(rec.kind).some((s) => s.ml === rec.volume_ml),
       }] }] };
     } else {
       const n = new Date();
-      const d = day || (S.tab === 'cal' ? S.sel : ymd(n));
+      const d = day || (S.tab === 'cal' ? S.sel : todayKey());
       $('#dDate').value = d;
-      $('#dTime').value = d === ymd(n) ? hm(n) : '20:00';
+      // 時刻の初期値：今日なら今の時刻。その日にもう記録があれば、最後の記録の 1 時間後。なければ 20:00
+      const sameDay = S.drinks.filter((r) => r._day === d);
+      const time = d === todayKey() ? hm(n)
+        : sameDay.length ? addHour(hm(sameDay[sameDay.length - 1]._d), 1) : '20:00';
       $('#dNote').value = '';
-      S.form = { shops: [{ place: '', lines: [defaultLine()] }] };
+      S.form = { shops: [{ place: '', time, lines: [defaultLine()] }] };
     }
     renderForm();
     showSheet('#drinkSheet');
@@ -635,25 +648,27 @@
     ev.preventDefault();
     const m = $('#drinkMsg');
     m.textContent = '';
-    const date = $('#dDate').value, time = $('#dTime').value;
-    if (!date || !time) { m.textContent = '日付と時刻を入れてください'; return; }
+    const date = $('#dDate').value;
+    if (!date) { m.textContent = '日付を入れてください'; return; }
     const [Y, M, D] = date.split('-').map(Number);
-    const [h, mi] = time.split(':').map(Number);
     const note = $('#dNote').value.trim() || null;
-    const dayEnd = new Date(Y, M - 1, D, 23, 59);
     const rows = [];
     for (let si = 0; si < S.form.shops.length; si++) {
       const sh = S.form.shops[si];
-      // 2軒目以降は 1 時間ずつ後ろにずらす（日付はまたがない）。同じお店の中は 1 分ずつ
+      if (!/^\d{1,2}:\d{2}/.test(sh.time || '')) { m.textContent = `${S.form.shops.length > 1 ? si + 1 + '軒目の' : ''}時刻を入れてください`; return; }
+      const [h, mi] = sh.time.split(':').map(Number);
+      // 0:00〜4:59 は、その日の夜の続き（カレンダー上は翌日の日付）として保存する
+      const dayAdd = h < DAY_START_H ? 1 : 0;
+      // 同じお店の中のお酒は、入力した順に 1 分ずつずらす
       for (let li = 0; li < sh.lines.length; li++) {
         const ln = sh.lines[li];
         const ml = Math.round(Number(ln.ml));
         const abv = Number(ln.abv);
         if (!(ml > 0 && ml <= 5000)) { m.textContent = `${ln.kind}の量は1〜5000mlで入れてください`; return; }
         if (ln.abv === '' || !(abv >= 0 && abv <= 100)) { m.textContent = `${ln.kind}の度数は0〜100%で入れてください`; return; }
-        const t = S.editDrink ? new Date(Y, M - 1, D, h, mi) : new Date(Y, M - 1, D, h + si, mi + li);
+        const t = new Date(Y, M - 1, D + dayAdd, h, mi + (S.editDrink ? 0 : li));
         rows.push({
-          drunk_at: (t > dayEnd && !S.editDrink ? dayEnd : t).toISOString(),
+          drunk_at: t.toISOString(),
           kind: ln.kind, volume_ml: ml, abv: Math.round(abv * 10) / 10, cups: ln.cups,
           place: sh.place.trim() || null,
           note: rows.length === 0 || S.editDrink ? note : null,
@@ -730,7 +745,8 @@
 
     const days = trackedDays(start, end);
 
-    const list = S.drinks.filter((r) => r._d >= start && r._d < end);
+    const startKey = ymd(start), endKey = ymd(end);
+    const list = S.drinks.filter((r) => r._day >= startKey && r._day < endKey);
     let ml = 0, g = 0, cups = 0;
     const daySet = new Set();
     for (const r of list) { ml += vol(r); g += alc(r); cups += r.cups; if (alc(r) > 0) daySet.add(r._day); }
