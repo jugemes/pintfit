@@ -35,24 +35,74 @@
     { name: 'サワー', abv: 5, ml: 350 },
     { name: '日本酒', abv: 15, ml: 180 },
     { name: 'ワイン', abv: 12, ml: 125 },
-    { name: '焼酎', abv: 25, ml: 100 },
+    { name: '焼酎', abv: 25, ml: 90 },
     { name: 'ウイスキー', abv: 40, ml: 30 },
     { name: 'ノンアル', abv: 0, ml: 350 },
     { name: 'その他', abv: 5, ml: 200 },
   ];
-  const SIZES = [
-    { label: 'ショット', ml: 30 },
-    { label: 'グラス', ml: 125 },
-    { label: '1合', ml: 180 },
+  // お酒の種類ごとの量の選択肢（どれにも合わないときは「量を入力する」）
+  const JOCKEYS = [
     { label: '小ジョッキ', ml: 250 },
-    { label: '中ジョッキ・缶', ml: 350 }, // 中ジョッキは器が約435mlでも、泡を除いたビールは約350ml
+    { label: '中ジョッキ・缶', ml: 350 }, // 中ジョッキは器が約435mlでも、泡を除くと約350ml
     { label: '中瓶・ロング缶', ml: 500 },
-    { label: 'パイント', ml: 568 },
     { label: '大ジョッキ', ml: 600 },
-    { label: '大瓶', ml: 633 },
     { label: 'メガジョッキ', ml: 800 },
     { label: 'ウルトラメガジョッキ', ml: 1000 },
   ];
+  const SIZES_BY_KIND = {
+    'ビール': [
+      { label: '小ジョッキ', ml: 250 },
+      { label: '中ジョッキ・缶', ml: 350 },
+      { label: '中瓶・ロング缶', ml: 500 },
+      { label: 'パイント', ml: 568 },
+      { label: '大ジョッキ', ml: 600 },
+      { label: '大瓶', ml: 633 },
+      { label: 'メガジョッキ', ml: 800 },
+      { label: 'ウルトラメガジョッキ', ml: 1000 },
+    ],
+    'クラフトビール': [
+      { label: 'テイスター', ml: 150 },
+      { label: 'ハーフパイント', ml: 284 },
+      { label: '缶・ボトル', ml: 350 },
+      { label: 'パイント', ml: 568 },
+    ],
+    'ハイボール': JOCKEYS,
+    'サワー': JOCKEYS,
+    '日本酒': [
+      { label: 'おちょこ', ml: 45 },
+      { label: 'グラス', ml: 120 },
+      { label: '1合', ml: 180 },
+      { label: '2合', ml: 360 },
+      { label: '4合瓶', ml: 720 },
+    ],
+    'ワイン': [
+      { label: 'グラス', ml: 125 },
+      { label: 'ハーフボトル', ml: 375 },
+      { label: 'デキャンタ', ml: 500 },
+      { label: 'フルボトル', ml: 750 },
+    ],
+    '焼酎': [ // 焼酎そのものの量（割り材は含めない）
+      { label: 'ショット', ml: 30 },
+      { label: 'ロック・水割り1杯', ml: 90 },
+      { label: '1合', ml: 180 },
+    ],
+    'ウイスキー': [
+      { label: 'シングル', ml: 30 },
+      { label: 'ダブル', ml: 60 },
+    ],
+    'ノンアル': [
+      { label: 'グラス', ml: 250 },
+      { label: '中ジョッキ・缶', ml: 350 },
+      { label: '中瓶・ロング缶', ml: 500 },
+    ],
+    'その他': [
+      { label: 'ショット', ml: 30 },
+      { label: 'グラス', ml: 200 },
+      { label: '缶', ml: 350 },
+      { label: 'ロング缶', ml: 500 },
+    ],
+  };
+  const sizesFor = (kind) => SIZES_BY_KIND[kind] || SIZES_BY_KIND['その他'];
   const SCORE_KEYS = ['taste', 'vibe', 'value'];
   const TIERS = ['S', 'A', 'B', 'C', 'D'];
   const shopAvg = (s) => (s.score_taste + s.score_vibe + s.score_value) / 3;
@@ -350,7 +400,7 @@
     const last = lastOfKind(kind);
     const preset = KINDS.find((k) => k.name === kind) || KINDS[0];
     const ml = last ? last.volume_ml : preset.ml;
-    return { kind, ml, abv: last ? last.abv : preset.abv, cups: 1, custom: !SIZES.some((s) => s.ml === ml) };
+    return { kind, ml, abv: last ? last.abv : preset.abv, cups: 1, custom: !sizesFor(kind).some((s) => s.ml === ml) };
   }
   function defaultLine() {
     const last = S.drinks[S.drinks.length - 1];
@@ -360,10 +410,11 @@
   $('#hopChips').innerHTML = Array.from({ length: MAX_HOPS }, (_, i) => `<button type="button" class="chip" data-hops="${i + 1}">${i + 1}軒</button>`).join('');
 
   function lineHtml(ln, editable) {
-    const size = ln.custom ? null : SIZES.find((s) => s.ml === ln.ml);
+    const sizes = sizesFor(ln.kind);
+    const size = ln.custom ? null : sizes.find((s) => s.ml === ln.ml);
     const kindOpts = KINDS.map((k) => `<option${k.name === ln.kind ? ' selected' : ''}>${esc(k.name)}</option>`).join('')
       + (KINDS.some((k) => k.name === ln.kind) ? '' : `<option selected>${esc(ln.kind)}</option>`);
-    const sizeOpts = SIZES.map((s) => `<option value="${s.ml}"${size === s ? ' selected' : ''}>${s.label}（${s.ml}ml）</option>`).join('')
+    const sizeOpts = sizes.map((s) => `<option value="${s.ml}"${size === s ? ' selected' : ''}>${s.label}（${s.ml}ml）</option>`).join('')
       + `<option value="custom"${size ? '' : ' selected'}>量を入力する</option>`;
     return '<div class="line">'
       + '<div class="line-top">'
@@ -482,7 +533,7 @@
       $('#dTime').value = hm(rec._d);
       $('#dNote').value = rec.note || '';
       S.form = { shops: [{ place: rec.place || '', lines: [{
-        kind: rec.kind, ml: rec.volume_ml, abv: rec.abv, cups: rec.cups, custom: !SIZES.some((s) => s.ml === rec.volume_ml),
+        kind: rec.kind, ml: rec.volume_ml, abv: rec.abv, cups: rec.cups, custom: !sizesFor(rec.kind).some((s) => s.ml === rec.volume_ml),
       }] }] };
     } else {
       const n = new Date();
