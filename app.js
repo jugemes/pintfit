@@ -1,0 +1,657 @@
+(() => {
+  'use strict';
+
+  const cfg = window.PINTFIT_CONFIG;
+  const sb = window.supabase.createClient(cfg.url, cfg.key);
+
+  // ---------- 小道具 ----------
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => Array.from(document.querySelectorAll(s));
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const pad = (n) => String(n).padStart(2, '0');
+  const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const parseYmd = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+  const WD = ['日', '月', '火', '水', '木', '金', '土'];
+  const vol = (r) => r.volume_ml * r.cups;
+  const alc = (r) => (r.volume_ml * r.cups * r.abv) / 100 * 0.8;
+  const fmtMl = (ml) => {
+    if (ml >= 1000) return (ml / 1000).toFixed(ml >= 10000 ? 1 : 2).replace(/\.?0+$/, '') + 'L';
+    return Math.round(ml) + 'ml';
+  };
+  const fmtG = (g) => (g >= 100 ? Math.round(g) : Math.round(g * 10) / 10) + 'g';
+  const GUIDE_G = 20; // 1日あたりの純アルコール目安（厚生労働省「節度ある適度な飲酒」）
+
+  const KINDS = [
+    { name: 'ビール', abv: 5, ml: 350 },
+    { name: 'クラフトビール', abv: 6, ml: 350 },
+    { name: 'ハイボール', abv: 7, ml: 350 },
+    { name: 'サワー', abv: 5, ml: 350 },
+    { name: '日本酒', abv: 15, ml: 180 },
+    { name: 'ワイン', abv: 12, ml: 125 },
+    { name: '焼酎', abv: 25, ml: 100 },
+    { name: 'ウイスキー', abv: 40, ml: 30 },
+    { name: 'ノンアル', abv: 0, ml: 350 },
+    { name: 'その他', abv: 5, ml: 200 },
+  ];
+  const SIZES = [
+    { label: 'ショット', ml: 30 },
+    { label: 'グラス', ml: 125 },
+    { label: '1合', ml: 180 },
+    { label: '缶', ml: 350 },
+    { label: '中ジョッキ', ml: 435 },
+    { label: 'ロング缶', ml: 500 },
+    { label: 'パイント', ml: 568 },
+  ];
+  const SCORE_KEYS = ['taste', 'vibe', 'value'];
+  const TIERS = ['S', 'A', 'B', 'C', 'D'];
+  const shopAvg = (s) => (s.score_taste + s.score_vibe + s.score_value) / 3;
+  const tierOf = (a) => (a >= 4.5 ? 'S' : a >= 3.8 ? 'A' : a >= 3 ? 'B' : a >= 2 ? 'C' : 'D');
+
+  const now0 = new Date();
+  const S = {
+    user: null,
+    drinks: [],
+    shops: [],
+    tab: 'cal',
+    calY: now0.getFullYear(), calM: now0.getMonth(),
+    sel: ymd(now0),
+    statMode: 'month', statY: now0.getFullYear(), statM: now0.getMonth(),
+    authMode: 'login',
+    editDrink: null, form: { kind: 'ビール', cups: 1 },
+    editShop: null, scores: { taste: 3, vibe: 3, value: 3 },
+  };
+
+  // ---------- メッセージ ----------
+  function msg(e) {
+    const m = (e && e.message) || String(e);
+    if (/Invalid login credentials/i.test(m)) return 'メールアドレスかパスワードが違います';
+    if (/already registered|already been registered|already exists/i.test(m)) return 'このメールアドレスは登録済みです。ログインしてください';
+    if (/at least 6|Password should/i.test(m)) return 'パスワードは6文字以上にしてください';
+    if (/valid email|invalid format|validate email|Email address .* is invalid/i.test(m)) return 'メールアドレスの形式を確認してください';
+    if (/Email not confirmed/i.test(m)) return 'メールアドレスの確認が済んでいません';
+    if (/rate limit|too many/i.test(m)) return '短時間に操作が多すぎます。少し待ってからもう一度どうぞ';
+    if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return '通信に失敗しました。電波の状態を確認してください';
+    if (/does not exist|Could not find the table|schema cache/i.test(m)) return 'データの保存先がまだ準備されていません（schema.sql を実行してください）';
+    if (/row-level security|permission denied/i.test(m)) return '保存する権限がありません。ログインし直してください';
+    return 'エラー：' + m;
+  }
+  let toastTimer;
+  function toast(text) {
+    const t = $('#toast');
+    t.textContent = text;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+  }
+
+  // ---------- ログイン ----------
+  $$('[data-auth]').forEach((b) => b.addEventListener('click', () => {
+    S.authMode = b.dataset.auth;
+    $$('[data-auth]').forEach((x) => x.classList.toggle('on', x === b));
+    $('#authSubmit').textContent = S.authMode === 'login' ? 'ログイン' : '登録してはじめる';
+    $('#authPw').autocomplete = S.authMode === 'login' ? 'current-password' : 'new-password';
+    $('#authMsg').textContent = '';
+  }));
+
+  $('#authForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const email = $('#authEmail').value.trim();
+    const password = $('#authPw').value;
+    const btn = $('#authSubmit');
+    const m = $('#authMsg');
+    m.className = 'msg'; m.textContent = '';
+    btn.disabled = true;
+    try {
+      if (S.authMode === 'signup') {
+        const { data, error } = await sb.auth.signUp({ email, password });
+        if (error) throw error;
+        if (!data.session) {
+          // 「Confirm email」がオンのままだった場合
+          if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+            throw new Error('User already registered');
+          }
+          m.className = 'msg ok';
+          m.textContent = '確認メールを送りました。メール内のリンクを開いてからログインしてください';
+        }
+      } else {
+        const { error } = await sb.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+      }
+    } catch (e) {
+      m.textContent = msg(e);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('#logoutBtn').addEventListener('click', async () => {
+    if (!confirm('ログアウトしますか？')) return;
+    await sb.auth.signOut();
+  });
+
+  sb.auth.onAuthStateChange((_event, session) => {
+    // コールバック内で直接 Supabase を呼ぶと固まることがあるため、少し後で処理する
+    setTimeout(() => setUser(session ? session.user : null), 0);
+  });
+
+  function setUser(user) {
+    const prev = S.user ? S.user.id : null;
+    S.user = user;
+    $('#authView').hidden = !!user;
+    $('#mainView').hidden = !user;
+    if (!user) {
+      S.drinks = []; S.shops = [];
+      $('#authPw').value = '';
+      closeSheets();
+      return;
+    }
+    if (prev !== user.id) {
+      renderAll();
+      loadData();
+    }
+  }
+
+  // ---------- データ ----------
+  function norm(r) {
+    const d = new Date(r.drunk_at);
+    return {
+      ...r,
+      volume_ml: Number(r.volume_ml), abv: Number(r.abv), cups: Number(r.cups) || 1,
+      _d: d, _day: ymd(d),
+    };
+  }
+  function normShop(s) {
+    return { ...s, score_taste: Number(s.score_taste), score_vibe: Number(s.score_vibe), score_value: Number(s.score_value) };
+  }
+  async function fetchAll(table, order) {
+    const out = [];
+    const step = 1000;
+    for (let from = 0; ; from += step) {
+      const { data, error } = await sb.from(table).select('*').order(order, { ascending: true }).range(from, from + step - 1);
+      if (error) throw error;
+      out.push(...data);
+      if (data.length < step) break;
+    }
+    return out;
+  }
+  async function loadData() {
+    try {
+      const [d, s] = await Promise.all([fetchAll('drinks', 'drunk_at'), fetchAll('shops', 'created_at')]);
+      S.drinks = d.map(norm);
+      S.shops = s.map(normShop);
+      renderAll();
+    } catch (e) {
+      toast(msg(e));
+    }
+  }
+  function byDayMap(list) {
+    const map = new Map();
+    for (const r of list) {
+      let v = map.get(r._day);
+      if (!v) { v = { ml: 0, g: 0, cups: 0, items: [] }; map.set(r._day, v); }
+      v.ml += vol(r); v.g += alc(r); v.cups += r.cups; v.items.push(r);
+    }
+    return map;
+  }
+
+  // ---------- タブ ----------
+  $$('.tab-btn').forEach((b) => b.addEventListener('click', () => {
+    S.tab = b.dataset.tab;
+    $$('.tab-btn').forEach((x) => x.classList.toggle('on', x === b));
+    $$('.tab').forEach((t) => { t.hidden = t.id !== 'tab-' + S.tab; });
+    $('#fab').textContent = S.tab === 'shops' ? '＋ お店' : '＋ 飲んだ';
+    window.scrollTo(0, 0);
+    renderAll();
+  }));
+  $('#fab').addEventListener('click', () => {
+    if (S.tab === 'shops') openShop(null);
+    else openDrink(null);
+  });
+
+  function renderAll() {
+    if (!S.user) return;
+    if (S.tab === 'cal') renderCal();
+    else if (S.tab === 'stats') renderStats();
+    else renderShops();
+  }
+
+  // ---------- カレンダー ----------
+  $('#calPrev').addEventListener('click', () => { moveMonth(-1); });
+  $('#calNext').addEventListener('click', () => { moveMonth(1); });
+  function moveMonth(n) {
+    const d = new Date(S.calY, S.calM + n, 1);
+    S.calY = d.getFullYear(); S.calM = d.getMonth();
+    renderCal();
+  }
+  $('#calGrid').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-day]');
+    if (!b) return;
+    S.sel = b.dataset.day;
+    renderCal();
+  });
+
+  function renderCal() {
+    const y = S.calY, m = S.calM;
+    $('#calTitle').textContent = `${y}年${m + 1}月`;
+    const map = byDayMap(S.drinks);
+    const startW = new Date(y, m, 1).getDay();
+    const days = new Date(y, m + 1, 0).getDate();
+    const today = ymd(new Date());
+
+    let html = WD.map((w, i) => `<div class="wd${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}">${w}</div>`).join('');
+    for (let i = 0; i < startW; i++) html += '<div class="day empty"></div>';
+    let mMl = 0, mDays = 0, mG = 0;
+    for (let d = 1; d <= days; d++) {
+      const key = `${y}-${pad(m + 1)}-${pad(d)}`;
+      const v = map.get(key);
+      const cls = ['day'];
+      if (key === today) cls.push('today');
+      if (key === S.sel) cls.push('sel');
+      let fill = 0;
+      if (v && v.ml > 0) {
+        cls.push('has');
+        if (v.g >= GUIDE_G * 2) cls.push('heavy');
+        fill = Math.max(14, Math.min(88, (v.g / (GUIDE_G * 2)) * 88));
+        mMl += v.ml; mG += v.g;
+        if (v.g > 0) mDays++;
+      }
+      html += `<button type="button" class="${cls.join(' ')}" data-day="${key}" style="--fill:${fill}%" aria-label="${m + 1}月${d}日${v ? ' ' + fmtMl(v.ml) : ''}">`
+        + `<span class="dn">${d}</span>${v ? `<span class="dv">${fmtMl(v.ml)}</span>` : ''}</button>`;
+    }
+    $('#calGrid').innerHTML = html;
+
+    // 月のまとめ
+    const nowD = new Date();
+    const isCur = y === nowD.getFullYear() && m === nowD.getMonth();
+    const isFuture = new Date(y, m, 1) > new Date();
+    const elapsed = isFuture ? 0 : isCur ? new Date().getDate() : days;
+    const rest = Math.max(0, elapsed - mDays);
+    $('#monthStrip').innerHTML =
+      `<div><b>${fmtMl(mMl)}</b><span>今月の総量</span></div>`
+      + `<div><b>${fmtG(mG)}</b><span>純アルコール</span></div>`
+      + `<div><b>${rest}日</b><span>休肝日</span></div>`;
+
+    renderDay(map);
+  }
+
+  function renderDay(map) {
+    const d = parseYmd(S.sel);
+    const v = map.get(S.sel);
+    const title = `${d.getMonth() + 1}月${d.getDate()}日（${WD[d.getDay()]}）`;
+    let html = `<h3>${title}</h3>`;
+    if (!v) {
+      const past = S.sel <= ymd(new Date());
+      html += `<p class="empty">${past ? '記録はありません。休肝日です' : 'まだ先の日です'}</p>`;
+    } else {
+      const pct = Math.round((v.g / GUIDE_G) * 100);
+      html += `<div class="day-sum"><span><b>${fmtMl(v.ml)}</b></span><span>純アルコール <b>${fmtG(v.g)}</b></span><span><b>${v.cups}</b>杯</span></div>`;
+      html += `<div class="meter"><div class="meter-bar"><i class="${pct > 100 ? 'over' : ''}" style="width:${Math.min(100, pct)}%"></i></div>`
+        + `<p>1日の目安（純アルコール${GUIDE_G}g）の ${pct}%</p></div>`;
+      const items = v.items.slice().sort((a, b) => a._d - b._d);
+      html += items.map((r) => `<button type="button" class="entry" data-drink="${esc(r.id)}">`
+        + `<span class="entry-time">${hm(r._d)}</span>`
+        + `<span class="entry-main"><b>${esc(r.kind)}　${fmtMl(r.volume_ml)}${r.cups > 1 ? ' × ' + r.cups : ''}</b>`
+        + `<small>${esc([r.place, r.note].filter(Boolean).join(' ／ ') || r.abv + '%')}</small></span>`
+        + `<span class="entry-g">${fmtG(alc(r))}</span></button>`).join('');
+    }
+    html += `<button type="button" class="btn wide" id="addForDay" style="margin-top:12px">＋ この日に記録する</button>`;
+    $('#dayPanel').innerHTML = html;
+  }
+  $('#dayPanel').addEventListener('click', (ev) => {
+    const e = ev.target.closest('[data-drink]');
+    if (e) { const r = S.drinks.find((x) => x.id === e.dataset.drink); if (r) openDrink(r); return; }
+    if (ev.target.closest('#addForDay')) openDrink(null, S.sel);
+  });
+
+  // ---------- 記録フォーム ----------
+  $('#kindChips').innerHTML = KINDS.map((k) => `<button type="button" class="chip" data-kind="${esc(k.name)}">${esc(k.name)}</button>`).join('');
+  $('#sizeChips').innerHTML = SIZES.map((s) => `<button type="button" class="chip" data-ml="${s.ml}">${s.label}<small>${s.ml}</small></button>`).join('');
+
+  function lastOfKind(kind) {
+    for (let i = S.drinks.length - 1; i >= 0; i--) if (S.drinks[i].kind === kind) return S.drinks[i];
+    return null;
+  }
+  function setKind(kind, fillDefaults) {
+    S.form.kind = kind;
+    $$('[data-kind]').forEach((b) => b.classList.toggle('on', b.dataset.kind === kind));
+    if (fillDefaults) {
+      const last = lastOfKind(kind);
+      const preset = KINDS.find((k) => k.name === kind) || KINDS[0];
+      $('#dMl').value = last ? last.volume_ml : preset.ml;
+      $('#dAbv').value = last ? last.abv : preset.abv;
+    }
+    syncSize(); calcDrink();
+  }
+  function syncSize() {
+    const ml = Number($('#dMl').value);
+    $$('[data-ml]').forEach((b) => b.classList.toggle('on', Number(b.dataset.ml) === ml));
+  }
+  function setCups(n) {
+    S.form.cups = Math.max(1, Math.min(99, n));
+    $('#dCups').textContent = S.form.cups;
+    calcDrink();
+  }
+  function calcDrink() {
+    const ml = Number($('#dMl').value) || 0;
+    const abv = Number($('#dAbv').value) || 0;
+    const total = ml * S.form.cups;
+    const g = (total * abv) / 100 * 0.8;
+    $('#dCalc').textContent = `合計 ${fmtMl(total)}　純アルコール 約${fmtG(g)}`;
+  }
+  $('#kindChips').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-kind]'); if (b) setKind(b.dataset.kind, true);
+  });
+  $('#sizeChips').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-ml]'); if (!b) return;
+    $('#dMl').value = b.dataset.ml; syncSize(); calcDrink();
+  });
+  $('#dMl').addEventListener('input', () => { syncSize(); calcDrink(); });
+  $('#dAbv').addEventListener('input', calcDrink);
+  $('#cupMinus').addEventListener('click', () => setCups(S.form.cups - 1));
+  $('#cupPlus').addEventListener('click', () => setCups(S.form.cups + 1));
+
+  function fillPlaceList() {
+    const set = new Set();
+    S.shops.forEach((s) => set.add(s.name));
+    for (let i = S.drinks.length - 1; i >= 0 && set.size < 60; i--) if (S.drinks[i].place) set.add(S.drinks[i].place);
+    $('#placeList').innerHTML = Array.from(set).map((p) => `<option value="${esc(p)}"></option>`).join('');
+  }
+
+  function openDrink(rec, day) {
+    S.editDrink = rec;
+    $('#drinkMsg').textContent = '';
+    $('#drinkTitle').textContent = rec ? '記録を直す' : '一杯を記録';
+    $('#drinkSave').textContent = rec ? '保存する' : '記録する';
+    $('#drinkDelete').hidden = !rec;
+    fillPlaceList();
+    if (rec) {
+      $('#dDate').value = rec._day;
+      $('#dTime').value = hm(rec._d);
+      $('#dMl').value = rec.volume_ml;
+      $('#dAbv').value = rec.abv;
+      $('#dPlace').value = rec.place || '';
+      $('#dNote').value = rec.note || '';
+      setKind(rec.kind, false);
+      setCups(rec.cups);
+    } else {
+      const n = new Date();
+      const d = day || (S.tab === 'cal' ? S.sel : ymd(n));
+      $('#dDate').value = d;
+      $('#dTime').value = d === ymd(n) ? hm(n) : '20:00';
+      const last = S.drinks[S.drinks.length - 1];
+      $('#dPlace').value = '';
+      $('#dNote').value = '';
+      setKind(last ? last.kind : 'ビール', true);
+      setCups(1);
+    }
+    showSheet('#drinkSheet');
+  }
+
+  $('#drinkForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const m = $('#drinkMsg');
+    const date = $('#dDate').value, time = $('#dTime').value;
+    const ml = Math.round(Number($('#dMl').value));
+    const abv = Number($('#dAbv').value);
+    if (!date || !time) { m.textContent = '日付と時刻を入れてください'; return; }
+    if (!(ml > 0 && ml <= 5000)) { m.textContent = '量は1〜5000mlで入れてください'; return; }
+    if (!(abv >= 0 && abv <= 100)) { m.textContent = '度数は0〜100%で入れてください'; return; }
+    const [Y, M, D] = date.split('-').map(Number);
+    const [h, mi] = time.split(':').map(Number);
+    const payload = {
+      drunk_at: new Date(Y, M - 1, D, h, mi).toISOString(),
+      kind: S.form.kind,
+      volume_ml: ml,
+      abv: Math.round(abv * 10) / 10,
+      cups: S.form.cups,
+      place: $('#dPlace').value.trim() || null,
+      note: $('#dNote').value.trim() || null,
+    };
+    const btn = $('#drinkSave');
+    btn.disabled = true;
+    try {
+      let res;
+      if (S.editDrink) {
+        res = await sb.from('drinks').update(payload).eq('id', S.editDrink.id).select().single();
+      } else {
+        res = await sb.from('drinks').insert({ ...payload, user_id: S.user.id }).select().single();
+      }
+      if (res.error) throw res.error;
+      const row = norm(res.data);
+      S.drinks = S.drinks.filter((x) => x.id !== row.id).concat(row).sort((a, b) => a._d - b._d);
+      S.sel = row._day;
+      S.calY = row._d.getFullYear(); S.calM = row._d.getMonth();
+      closeSheets();
+      renderAll();
+      toast(S.editDrink ? '保存しました' : `記録しました（${fmtG(alc(row))}）`);
+    } catch (e) {
+      m.textContent = msg(e);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('#drinkDelete').addEventListener('click', async () => {
+    const r = S.editDrink;
+    if (!r || !confirm('この記録を削除しますか？')) return;
+    const { error } = await sb.from('drinks').delete().eq('id', r.id);
+    if (error) { $('#drinkMsg').textContent = msg(error); return; }
+    S.drinks = S.drinks.filter((x) => x.id !== r.id);
+    closeSheets(); renderAll(); toast('削除しました');
+  });
+
+  // ---------- 集計 ----------
+  $$('[data-stat]').forEach((b) => b.addEventListener('click', () => {
+    S.statMode = b.dataset.stat;
+    $$('[data-stat]').forEach((x) => x.classList.toggle('on', x === b));
+    renderStats();
+  }));
+  $('#statPrev').addEventListener('click', () => moveStat(-1));
+  $('#statNext').addEventListener('click', () => moveStat(1));
+  function moveStat(n) {
+    if (S.statMode === 'year') S.statY += n;
+    else { const d = new Date(S.statY, S.statM + n, 1); S.statY = d.getFullYear(); S.statM = d.getMonth(); }
+    renderStats();
+  }
+
+  function barRows(rows, fmt) {
+    const max = Math.max(1, ...rows.map((r) => r.v));
+    return rows.map((r) => `<div class="bar-row${r.v ? '' : ' zero'}"><span class="lbl">${esc(r.label)}</span>`
+      + `<span class="bar-track"><i style="width:${(r.v / max) * 100}%"></i></span>`
+      + `<span class="val">${fmt(r.v)}</span></div>`).join('');
+  }
+
+  function renderStats() {
+    const year = S.statMode === 'year';
+    const start = year ? new Date(S.statY, 0, 1) : new Date(S.statY, S.statM, 1);
+    const end = year ? new Date(S.statY + 1, 0, 1) : new Date(S.statY, S.statM + 1, 1);
+    $('#statTitle').textContent = year ? `${S.statY}年` : `${S.statY}年${S.statM + 1}月`;
+
+    const n = new Date();
+    const tomorrow = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1);
+    const effEnd = end < tomorrow ? end : tomorrow;
+    const days = Math.max(0, Math.round((effEnd - start) / 864e5));
+
+    const list = S.drinks.filter((r) => r._d >= start && r._d < end);
+    let ml = 0, g = 0, cups = 0;
+    const daySet = new Set();
+    for (const r of list) { ml += vol(r); g += alc(r); cups += r.cups; if (alc(r) > 0) daySet.add(r._day); }
+    const dDays = daySet.size;
+    const rest = Math.max(0, days - dDays);
+
+    if (!list.length) {
+      $('#statBody').innerHTML = `<p class="empty card">この期間の記録はまだありません</p>`;
+      return;
+    }
+
+    let html = '<div class="stats-grid">'
+      + `<div class="card stat"><span>総量</span><b>${fmtMl(ml)}</b><small>${cups}杯</small></div>`
+      + `<div class="card stat"><span>純アルコール</span><b>${fmtG(g)}</b><small>ビール中瓶 約${Math.round(g / 20 * 10) / 10}本ぶん</small></div>`
+      + `<div class="card stat"><span>1日あたり平均</span><b>${days ? fmtMl(ml / days) : '—'}</b><small>純アルコール ${days ? fmtG(g / days) : '—'}</small></div>`
+      + `<div class="card stat"><span>飲んだ日の平均</span><b>${dDays ? fmtMl(ml / dDays) : '—'}</b><small>純アルコール ${dDays ? fmtG(g / dDays) : '—'}</small></div>`
+      + `<div class="card stat"><span>飲んだ日</span><b>${dDays}日</b><small>${days}日のうち</small></div>`
+      + `<div class="card stat"><span>休肝日</span><b>${rest}日</b><small>${days ? Math.round((rest / days) * 100) : 0}%</small></div>`
+      + '</div>';
+
+    if (year) {
+      const months = Array.from({ length: 12 }, (_, i) => ({ label: `${i + 1}月`, v: 0 }));
+      list.forEach((r) => { months[r._d.getMonth()].v += vol(r); });
+      html += `<h2 class="sec-title">月ごとの総量</h2><div class="bars card">${barRows(months, fmtMl)}</div>`;
+    }
+
+    const kinds = new Map();
+    list.forEach((r) => kinds.set(r.kind, (kinds.get(r.kind) || 0) + vol(r)));
+    const kindRows = Array.from(kinds, ([label, v]) => ({ label, v })).sort((a, b) => b.v - a.v);
+    html += `<h2 class="sec-title">お酒の種類</h2><div class="bars card">${barRows(kindRows, fmtMl)}</div>`;
+
+    const bands = [
+      { label: '昼（〜15時）', v: 0 }, { label: '夕方（15〜18時）', v: 0 }, { label: '夜（18〜21時）', v: 0 },
+      { label: '遅め（21〜24時）', v: 0 }, { label: '深夜（0〜5時）', v: 0 },
+    ];
+    list.forEach((r) => {
+      const h = r._d.getHours();
+      const i = h < 5 ? 4 : h < 15 ? 0 : h < 18 ? 1 : h < 21 ? 2 : 3;
+      bands[i].v += vol(r);
+    });
+    html += `<h2 class="sec-title">飲んだ時間帯</h2><div class="bars card bars-wide">${barRows(bands, fmtMl)}</div>`;
+
+    const wd = WD.map((w) => ({ label: w + '曜', v: 0 }));
+    list.forEach((r) => { wd[r._d.getDay()].v += vol(r); });
+    html += `<h2 class="sec-title">曜日ごと</h2><div class="bars card">${barRows(wd, fmtMl)}</div>`;
+
+    const places = new Map();
+    list.forEach((r) => { if (r.place) places.set(r.place, (places.get(r.place) || 0) + 1); });
+    if (places.size) {
+      const pRows = Array.from(places, ([label, v]) => ({ label, v })).sort((a, b) => b.v - a.v).slice(0, 5);
+      html += `<h2 class="sec-title">よく飲んだ場所</h2><div class="bars card">${barRows(pRows, (v) => v + '回')}</div>`;
+    }
+    $('#statBody').innerHTML = html;
+  }
+
+  // ---------- お店 ----------
+  function visits(name) {
+    const days = new Set();
+    S.drinks.forEach((r) => { if (r.place === name) days.add(r._day); });
+    return days.size;
+  }
+  function renderShops() {
+    const shops = S.shops.map((s) => ({ ...s, avg: shopAvg(s) })).sort((a, b) => b.avg - a.avg || a.name.localeCompare(b.name, 'ja'));
+    $('#tierBoard').innerHTML = TIERS.map((t) => {
+      const items = shops.filter((s) => tierOf(s.avg) === t);
+      return `<div class="tier tier-${t}"><div class="tier-lbl">${t}</div><div class="tier-items">`
+        + (items.length
+          ? items.map((s) => `<button type="button" class="shop-chip" data-shop="${esc(s.id)}">${esc(s.name)}<small>${s.avg.toFixed(1)}</small></button>`).join('')
+          : '<span class="none">—</span>')
+        + '</div></div>';
+    }).join('');
+
+    $('#shopList').innerHTML = shops.length
+      ? shops.map((s) => {
+        const t = tierOf(s.avg);
+        const v = visits(s.name);
+        return `<button type="button" class="card shop-card" data-shop="${esc(s.id)}">`
+          + `<span class="badge ${t}">${t}</span>`
+          + `<span class="info"><b>${esc(s.name)}</b><small>${esc([s.area, v ? `来店 ${v}回` : ''].filter(Boolean).join('・') || '　')}</small>`
+          + `<small>味 ${s.score_taste}・雰囲気 ${s.score_vibe}・コスパ ${s.score_value}</small>`
+          + (s.comment ? `<small>${esc(s.comment)}</small>` : '')
+          + `</span><span class="score"><b>${s.avg.toFixed(1)}</b>平均</span></button>`;
+      }).join('')
+      : '<p class="empty card">「＋ お店」から、行ったお店を評価しましょう</p>';
+  }
+  $('#tab-shops').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-shop]');
+    if (!b) return;
+    const s = S.shops.find((x) => x.id === b.dataset.shop);
+    if (s) openShop(s);
+  });
+
+  $$('.stars').forEach((box) => {
+    const key = box.dataset.score;
+    box.innerHTML = [1, 2, 3, 4, 5].map((i) => `<button type="button" class="star" data-v="${i}" aria-label="${i}点">★</button>`).join('');
+    box.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-v]'); if (!b) return;
+      S.scores[key] = Number(b.dataset.v);
+      paintStars();
+    });
+  });
+  function paintStars() {
+    $$('.stars').forEach((box) => {
+      const v = S.scores[box.dataset.score];
+      box.querySelectorAll('.star').forEach((b) => b.classList.toggle('on', Number(b.dataset.v) <= v));
+    });
+    const avg = (S.scores.taste + S.scores.vibe + S.scores.value) / 3;
+    $('#sCalc').textContent = `平均 ${avg.toFixed(1)} → ${tierOf(avg)}ランク`;
+  }
+
+  function openShop(s) {
+    S.editShop = s;
+    $('#shopMsg').textContent = '';
+    $('#shopTitle').textContent = s ? 'お店の評価を直す' : 'お店を評価';
+    $('#shopDelete').hidden = !s;
+    $('#sName').value = s ? s.name : '';
+    $('#sArea').value = s ? s.area || '' : '';
+    $('#sComment').value = s ? s.comment || '' : '';
+    S.scores = s ? { taste: s.score_taste, vibe: s.score_vibe, value: s.score_value } : { taste: 3, vibe: 3, value: 3 };
+    paintStars();
+    showSheet('#shopSheet');
+  }
+
+  $('#shopForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const m = $('#shopMsg');
+    const name = $('#sName').value.trim();
+    if (!name) { m.textContent = '店名を入れてください'; return; }
+    const payload = {
+      name,
+      area: $('#sArea').value.trim() || null,
+      comment: $('#sComment').value.trim() || null,
+      score_taste: S.scores.taste, score_vibe: S.scores.vibe, score_value: S.scores.value,
+    };
+    const btn = $('#shopSave');
+    btn.disabled = true;
+    try {
+      let res;
+      if (S.editShop) {
+        res = await sb.from('shops').update({ ...payload, updated_at: new Date().toISOString() }).eq('id', S.editShop.id).select().single();
+      } else {
+        res = await sb.from('shops').insert({ ...payload, user_id: S.user.id }).select().single();
+      }
+      if (res.error) throw res.error;
+      const row = normShop(res.data);
+      S.shops = S.shops.filter((x) => x.id !== row.id).concat(row);
+      closeSheets(); renderAll();
+      toast(`${row.name} は ${tierOf(shopAvg(row))}ランク`);
+    } catch (e) {
+      m.textContent = msg(e);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('#shopDelete').addEventListener('click', async () => {
+    const s = S.editShop;
+    if (!s || !confirm(`「${s.name}」を削除しますか？`)) return;
+    const { error } = await sb.from('shops').delete().eq('id', s.id);
+    if (error) { $('#shopMsg').textContent = msg(error); return; }
+    S.shops = S.shops.filter((x) => x.id !== s.id);
+    closeSheets(); renderAll(); toast('削除しました');
+  });
+
+  // ---------- シート ----------
+  function showSheet(sel) {
+    closeSheets();
+    $(sel).hidden = false;
+    document.body.style.overflow = 'hidden';
+  }
+  function closeSheets() {
+    $$('.sheet-wrap').forEach((w) => { w.hidden = true; });
+    document.body.style.overflow = '';
+  }
+  $$('.sheet-wrap').forEach((w) => {
+    w.addEventListener('click', (ev) => {
+      if (ev.target === w || ev.target.closest('[data-close]')) closeSheets();
+    });
+  });
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeSheets(); });
+})();

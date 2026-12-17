@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#2a1b11"/>
+  <!-- glass -->
+  <path d="M150 150 L362 150 L340 430 Q338 448 320 448 L192 448 Q174 448 172 430 Z" fill="#e39b2d" stroke="#fff6e0" stroke-width="14" stroke-linejoin="round"/>
+  <!-- bubbles -->
+  <circle cx="220" cy="350" r="9" fill="#f7d98f"/>
+  <circle cx="262" cy="300" r="7" fill="#f7d98f"/>
+  <circle cx="300" cy="380" r="10" fill="#f7d98f"/>
+  <circle cx="240" cy="250" r="6" fill="#f7d98f"/>
+  <!-- foam -->
+  <path d="M138 170 Q132 118 180 112 Q200 74 250 86 Q290 62 326 96 Q378 96 374 150 Q376 186 340 186 L172 186 Q138 188 138 170 Z" fill="#fff6e0"/>
+</svg>
