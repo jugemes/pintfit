@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.json?v=1">
 <link rel="icon" type="image/png" href="icons/icon-192.png?v=1">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=1">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 
@@ -37,11 +37,38 @@
   </div>
 </section>
 
+<!-- 二段階認証：確認コード -->
+<section id="mfaView" class="auth" hidden>
+  <div class="auth-card">
+    <img src="icons/icon-192.png?v=1" alt="" class="auth-logo" width="72" height="72">
+    <h1 class="brand">Pintfit</h1>
+    <p class="auth-lead">認証アプリに表示されている6桁の確認コードを入れてください</p>
+    <form id="mfaForm">
+      <label class="field"><span>確認コード</span>
+        <input type="text" id="mfaCode" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="123456"></label>
+      <p id="mfaMsg" class="msg" role="alert"></p>
+      <button type="submit" class="btn primary wide" id="mfaSubmit">確認する</button>
+    </form>
+    <button type="button" class="link-btn" id="mfaLogout">ログアウトする</button>
+  </div>
+</section>
+
+<!-- 公開されたティア表（ログインなしで見られる） -->
+<section id="publicView" hidden>
+  <header class="topbar"><span class="brand">Pintfit</span></header>
+  <main class="content">
+    <h2 class="sec-title" id="pubTitle">お店ティア表</h2>
+    <p class="hint" id="pubLead"></p>
+    <div id="pubBoard" class="tiers"></div>
+    <a class="btn primary wide pub-cta" href="./">Pintfit で自分の記録をはじめる</a>
+  </main>
+</section>
+
 <!-- メイン画面 -->
 <div id="mainView" hidden>
   <header class="topbar">
     <span class="brand">Pintfit</span>
-    <button type="button" id="logoutBtn" class="link-btn">ログアウト</button>
+    <button type="button" id="settingsBtn" class="link-btn">設定</button>
   </header>
 
   <main class="content">
@@ -83,6 +110,11 @@
       <div id="tierBoard" class="tiers"></div>
       <h2 class="sec-title">お店の一覧</h2>
       <div id="shopList"></div>
+      <div id="publicTiersBox" hidden>
+        <h2 class="sec-title">みんなのティア表</h2>
+        <p class="hint">公開されているティア表です。自分のティア表は「設定」から公開できます</p>
+        <div id="publicTiersList"></div>
+      </div>
     </section>
   </main>
 
@@ -138,13 +170,60 @@
       <button type="button" class="btn danger" id="shopDelete" hidden>削除</button>
       <button type="submit" class="btn primary" id="shopSave">保存する</button>
     </div>
+    <div id="shopHistory" class="history" hidden></div>
   </form>
+</div>
+
+<!-- 設定 -->
+<div id="settingsSheet" class="sheet-wrap" hidden>
+  <div class="sheet">
+    <div class="sheet-head">
+      <h3>設定</h3>
+      <button type="button" class="link-btn" data-close>閉じる</button>
+    </div>
+    <p class="hint" id="setEmail"></p>
+
+    <section class="set-sec">
+      <h4>ティア表の公開</h4>
+      <p class="hint">公開すると、URLを知っている人と「みんなのティア表」で、あなたのお店ティア表（店名・エリア・点数）が見られます。飲んだ量やひとことは公開されません。</p>
+      <label class="field"><span>表示名</span><input type="text" id="pubName" maxlength="30" placeholder="名無しの酒呑み"></label>
+      <label class="switch"><input type="checkbox" id="pubToggle"><span>ティア表を公開する</span></label>
+      <div id="pubLinkBox" hidden>
+        <label class="field"><span>公開URL</span><input type="text" id="pubLink" readonly></label>
+        <div class="row2">
+          <button type="button" class="btn" id="pubCopy">URLをコピー</button>
+          <a class="btn link-as-btn" id="pubOpen" target="_blank" rel="noopener">開いてみる</a>
+        </div>
+      </div>
+      <p id="pubMsg" class="msg" role="alert"></p>
+      <button type="button" class="btn primary wide" id="pubSave">公開設定を保存</button>
+    </section>
+
+    <section class="set-sec">
+      <h4>二段階認証</h4>
+      <p class="hint" id="mfaStatus">確認しています…</p>
+      <div id="mfaEnrollBox" hidden>
+        <p class="hint">1. 認証アプリ（Google Authenticator、Microsoft Authenticator、iPhone の「パスワード」など）で、下の QR コードを読み取るか、「認証アプリで開く」を押すか、キーを入力してください。</p>
+        <div class="qr"><img id="mfaQr" alt="二段階認証の QR コード" width="180" height="180"></div>
+        <a class="btn wide link-as-btn" id="mfaUri">認証アプリで開く</a>
+        <label class="field"><span>キー（手で入力するとき）</span><input type="text" id="mfaSecret" readonly></label>
+        <p class="hint">2. 認証アプリに出た6桁のコードを入れて「確認して有効にする」を押してください。</p>
+        <label class="field"><span>確認コード</span><input type="text" id="mfaEnrollCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"></label>
+      </div>
+      <p id="mfaSetMsg" class="msg" role="alert"></p>
+      <button type="button" class="btn primary wide" id="mfaBtn" hidden>二段階認証を有効にする</button>
+    </section>
+
+    <section class="set-sec">
+      <button type="button" class="btn wide" id="logoutBtn">ログアウト</button>
+    </section>
+  </div>
 </div>
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=1"></script>
-<script src="app.js?v=14"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>

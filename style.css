@@ -420,3 +420,27 @@ h1, h2, h3 { margin: 0; }
   border: 1.5px solid var(--ink); border-radius: 999px; background: var(--amber-soft);
   font-size: 12px; font-weight: 700;
 }
+a.shop-card { text-decoration: none; color: var(--ink); }
+
+/* ---------- 設定・公開・二段階認証・履歴 ---------- */
+.set-sec { border-top: 2px dashed var(--line); padding-top: 14px; margin-top: 14px; }
+.set-sec h4 { margin: 0 0 6px; font-family: var(--serif); font-size: 18px; }
+.switch { display: flex; align-items: center; gap: 10px; min-height: 48px; margin-bottom: 12px; font-weight: 700; }
+.switch input { width: 26px; height: 26px; accent-color: var(--amber-deep); }
+.link-as-btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; color: var(--ink); margin-bottom: 14px; }
+.qr { display: grid; place-items: center; background: #fff; border: 2px solid var(--ink); border-radius: 10px; padding: 10px; margin-bottom: 12px; }
+.qr img { width: 180px; height: 180px; }
+.pub-cta { margin-top: 20px; text-decoration: none; color: var(--ink); display: flex; align-items: center; justify-content: center; }
+#publicView .shop-chip { cursor: default; }
+#publicTiersBox { margin-top: 22px; }
+.history { margin-top: 18px; border-top: 2px dashed var(--line); padding-top: 12px; }
+.history h4 { margin: 0 0 8px; font-family: var(--serif); font-size: 17px; }
+.hist-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1.5px dashed var(--line); font-size: 14px; }
+.hist-row .badge { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border: 2px solid var(--ink); border-radius: 6px; font-family: var(--serif); font-weight: 800; }
+.hist-row .badge.S { background: #c8501f; color: #fff6e0; }
+.hist-row .badge.A { background: var(--amber-deep); color: #fff6e0; }
+.hist-row .badge.B { background: var(--amber); }
+.hist-row .badge.C { background: var(--amber-soft); }
+.hist-row .badge.D { background: #efe4cc; }
+.hist-row b { display: block; }
+.hist-row small { display: block; color: var(--muted); }

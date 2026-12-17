@@ -122,7 +122,11 @@
     authMode: 'login',
     editDrink: null, form: { shops: [] },
     editShop: null, scores: { taste: 3, vibe: 3, value: 3 },
+    reviews: [], profile: null, publicTiers: [],
+    mfaFactor: null, mfaEnroll: null,
   };
+  // URL に ?tier=... があれば、公開ティア表だけを表示する
+  const PUBLIC_TOKEN = new URLSearchParams(location.search).get('tier');
 
   // ---------- メッセージ ----------
   function msg(e) {
@@ -135,6 +139,9 @@
     if (/rate limit|too many/i.test(m)) return '短時間に操作が多すぎます。少し待ってからもう一度どうぞ';
     if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return '通信に失敗しました。電波の状態を確認してください';
     if (/does not exist|Could not find the table|schema cache/i.test(m)) return 'データの保存先がまだ準備されていません（schema.sql を実行してください）';
+    if (/Invalid TOTP|invalid code|code.*(expired|invalid)|mfa_verification_failed/i.test(m)) return '確認コードが違うか、時間切れです。新しいコードを入れてください';
+    if (/AAL2 required|aal2/i.test(m)) return 'いったんログアウトして、確認コードを入れてログインし直してから操作してください';
+    if (/enroll.*(not enabled|disabled)|MFA.*(not enabled|disabled)/i.test(m)) return 'Supabase で二段階認証（TOTP）が有効になっていません';
     if (/row-level security|permission denied/i.test(m)) return '保存する権限がありません。ログインし直してください';
     return 'エラー：' + m;
   }
@@ -193,26 +200,71 @@
   });
 
   sb.auth.onAuthStateChange((_event, session) => {
+    if (PUBLIC_TOKEN) return;
     // コールバック内で直接 Supabase を呼ぶと固まることがあるため、少し後で処理する
     setTimeout(() => setUser(session ? session.user : null), 0);
   });
 
-  function setUser(user) {
-    const prev = S.user ? S.user.id : null;
-    S.user = user;
-    $('#authView').hidden = !!user;
-    $('#mainView').hidden = !user;
+  function showView(id) {
+    ['#authView', '#mfaView', '#mainView', '#publicView'].forEach((v) => { $(v).hidden = v !== id; });
+  }
+
+  async function setUser(user) {
     if (!user) {
-      S.drinks = []; S.shops = [];
+      S.user = null;
+      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = [];
       $('#authPw').value = '';
       closeSheets();
+      showView('#authView');
       return;
     }
+    // 二段階認証を設定している人は、確認コードを入れるまでメイン画面に進めない
+    let needCode = false;
+    try {
+      const { data } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+      needCode = !!data && data.nextLevel === 'aal2' && data.currentLevel !== 'aal2';
+    } catch (_) { /* 確認できないときは通常どおり */ }
+    if (needCode) {
+      S.user = null;
+      closeSheets();
+      showView('#mfaView');
+      $('#mfaMsg').textContent = '';
+      $('#mfaCode').value = '';
+      setTimeout(() => $('#mfaCode').focus(), 50);
+      return;
+    }
+    const prev = S.user ? S.user.id : null;
+    S.user = user;
+    showView('#mainView');
     if (prev !== user.id) {
       renderAll();
       loadData();
     }
   }
+
+  $('#mfaForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const m = $('#mfaMsg');
+    const btn = $('#mfaSubmit');
+    m.textContent = '';
+    btn.disabled = true;
+    try {
+      const { data, error } = await sb.auth.mfa.listFactors();
+      if (error) throw error;
+      const all = (data.all || data.totp || []).filter((f) => f.factor_type === 'totp' || !f.factor_type);
+      const factor = all.find((f) => f.status === 'verified');
+      if (!factor) throw new Error('二段階認証の設定が見つかりません');
+      const res = await sb.auth.mfa.challengeAndVerify({ factorId: factor.id, code: $('#mfaCode').value.trim() });
+      if (res.error) throw res.error;
+      const { data: sess } = await sb.auth.getSession();
+      setUser(sess.session ? sess.session.user : null);
+    } catch (e) {
+      m.textContent = msg(e);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  $('#mfaLogout').addEventListener('click', () => sb.auth.signOut());
 
   // ---------- データ ----------
   function norm(r) {
@@ -245,7 +297,24 @@
       renderAll();
     } catch (e) {
       toast(msg(e));
+      return;
     }
+    loadExtras();
+  }
+  async function loadExtras() {
+    try { S.reviews = await fetchAll('shop_reviews', 'created_at'); } catch (_) { S.reviews = []; }
+    try {
+      const { data, error } = await sb.from('profiles').select('*').maybeSingle();
+      S.profile = error ? null : data;
+    } catch (_) { S.profile = null; }
+    await loadPublicTiers();
+    renderAll();
+  }
+  async function loadPublicTiers() {
+    try {
+      const { data, error } = await sb.rpc('list_public_tiers');
+      S.publicTiers = error || !Array.isArray(data) ? [] : data;
+    } catch (_) { S.publicTiers = []; }
   }
   // 記録を始めた日（登録日。登録日より前の日付で記録していれば、その日から）
   function startDay() {
@@ -743,6 +812,19 @@
     return Array.from(map.values()).sort((a, b) => b.last - a.last);
   }
 
+  function tierBoardHtml(shops, clickable) {
+    return TIERS.map((t) => {
+      const items = shops.filter((s) => tierOf(s.avg) === t);
+      return `<div class="tier tier-${t}"><div class="tier-lbl">${t}</div><div class="tier-items">`
+        + (items.length
+          ? items.map((s) => (clickable
+            ? `<button type="button" class="shop-chip" data-shop="${esc(s.id)}">${esc(s.name)}<small>${s.avg.toFixed(1)}</small></button>`
+            : `<span class="shop-chip">${esc(s.name)}<small>${s.area ? esc(s.area) + '・' : ''}${s.avg.toFixed(1)}</small></span>`)).join('')
+          : '<span class="none">—</span>')
+        + '</div></div>';
+    }).join('');
+  }
+
   function renderShops() {
     const pend = pendingShops();
     $('#pendingBox').hidden = !pend.length;
@@ -752,13 +834,15 @@
       + '<span class="rate-btn">評価する</span></button>').join('');
 
     const shops = S.shops.map((s) => ({ ...s, avg: shopAvg(s) })).sort((a, b) => b.avg - a.avg || a.name.localeCompare(b.name, 'ja'));
-    $('#tierBoard').innerHTML = TIERS.map((t) => {
-      const items = shops.filter((s) => tierOf(s.avg) === t);
-      return `<div class="tier tier-${t}"><div class="tier-lbl">${t}</div><div class="tier-items">`
-        + (items.length
-          ? items.map((s) => `<button type="button" class="shop-chip" data-shop="${esc(s.id)}">${esc(s.name)}<small>${s.avg.toFixed(1)}</small></button>`).join('')
-          : '<span class="none">—</span>')
-        + '</div></div>';
+    $('#tierBoard').innerHTML = tierBoardHtml(shops, true);
+
+    const pt = S.publicTiers || [];
+    $('#publicTiersBox').hidden = !pt.length;
+    $('#publicTiersList').innerHTML = pt.map((t) => {
+      const mine = S.profile && S.profile.public_token === t.public_token;
+      return `<a class="card shop-card pub-item" href="?tier=${encodeURIComponent(t.public_token)}" target="_blank" rel="noopener">`
+        + `<span class="info"><b>${esc(t.display_name)}${mine ? '（あなた）' : ''}</b><small>${Number(t.shop_count)}軒のティア表</small></span>`
+        + '<span class="rate-btn">見る</span></a>';
     }).join('');
 
     $('#shopList').innerHTML = shops.length
@@ -823,7 +907,22 @@
     $('#sComment').value = s ? s.comment || '' : '';
     S.scores = s ? { taste: s.score_taste, vibe: s.score_vibe, value: s.score_value } : { taste: 3, vibe: 3, value: 3 };
     paintStars();
+    renderHistory(s);
     showSheet('#shopSheet');
+  }
+  function renderHistory(shop) {
+    const box = $('#shopHistory');
+    const list = shop ? S.reviews.filter((r) => r.shop_id === shop.id)
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at)) : [];
+    box.hidden = !list.length;
+    box.innerHTML = `<h4>評価の履歴（${list.length}回）</h4>` + list.map((r) => {
+      const a = shopAvg(normShop(r));
+      const d = new Date(r.created_at);
+      return `<div class="hist-row"><span class="badge ${tierOf(a)}">${tierOf(a)}</span><div>`
+        + `<b>${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}　平均 ${a.toFixed(1)}</b>`
+        + `<small>味 ${r.score_taste}・雰囲気 ${r.score_vibe}・コスパ ${r.score_value}</small>`
+        + (r.comment ? `<small>${esc(r.comment)}</small>` : '') + '</div></div>';
+    }).join('');
   }
 
   // 新しく入れた店名が登録済みなら、そのお店の今の評価を開く
@@ -867,6 +966,19 @@
       if (res.error) throw res.error;
       const row = normShop(res.data);
       S.shops = S.shops.filter((x) => x.id !== row.id).concat(row);
+      // 新しいお店か、点数・ひとことが変わったときは、評価の履歴に 1 件残す
+      const changed = !target || ['score_taste', 'score_vibe', 'score_value'].some((k) => target[k] !== row[k])
+        || (target.comment || '') !== (row.comment || '');
+      if (changed) {
+        // 履歴の保存に失敗しても（SQL 未実行など）、お店の評価そのものは保存済みなので止めない
+        try {
+          const rv = await sb.from('shop_reviews').insert({
+            user_id: S.user.id, shop_id: row.id,
+            score_taste: row.score_taste, score_vibe: row.score_vibe, score_value: row.score_value, comment: row.comment,
+          }).select().single();
+          if (!rv.error && rv.data) S.reviews.push(rv.data);
+        } catch (_) { /* 何もしない */ }
+      }
       // 店名を変えたときは、これまでの飲んだ記録の場所も新しい名前にそろえる
       if (oldName && oldName !== row.name) {
         const ids = S.drinks.filter((r) => keyOf(r.place) === keyOf(oldName)).map((r) => r.id);
@@ -895,6 +1007,155 @@
     closeSheets(); renderAll(); toast('削除しました');
   });
 
+  // ---------- 設定 ----------
+  $('#settingsBtn').addEventListener('click', openSettings);
+  function publicUrl() {
+    return S.profile ? `${location.origin}${location.pathname}?tier=${S.profile.public_token}` : '';
+  }
+  function paintPublic() {
+    const on = !!(S.profile && S.profile.tier_public);
+    $('#pubLinkBox').hidden = !on;
+    if (on) {
+      $('#pubLink').value = publicUrl();
+      $('#pubOpen').href = publicUrl();
+    }
+  }
+  function openSettings() {
+    $('#setEmail').textContent = S.user && S.user.email ? `ログイン中：${S.user.email}` : '';
+    $('#pubName').value = S.profile ? S.profile.display_name : '';
+    $('#pubToggle').checked = !!(S.profile && S.profile.tier_public);
+    $('#pubMsg').className = 'msg';
+    $('#pubMsg').textContent = '';
+    paintPublic();
+    refreshMfa();
+    showSheet('#settingsSheet');
+  }
+
+  $('#pubSave').addEventListener('click', async () => {
+    const m = $('#pubMsg');
+    m.className = 'msg'; m.textContent = '';
+    const btn = $('#pubSave');
+    btn.disabled = true;
+    try {
+      const { data, error } = await sb.from('profiles').upsert({
+        user_id: S.user.id,
+        display_name: $('#pubName').value.trim() || '名無しの酒呑み',
+        tier_public: $('#pubToggle').checked,
+        updated_at: new Date().toISOString(),
+      }).select().single();
+      if (error) throw error;
+      S.profile = data;
+      $('#pubName').value = data.display_name;
+      paintPublic();
+      await loadPublicTiers();
+      renderAll();
+      m.className = 'msg ok';
+      m.textContent = data.tier_public ? '公開しました。URLを送ると見てもらえます' : '非公開にしました';
+    } catch (e) {
+      m.textContent = msg(e);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  $('#pubCopy').addEventListener('click', async () => {
+    const url = publicUrl();
+    try {
+      await navigator.clipboard.writeText(url);
+      toast('URLをコピーしました');
+    } catch (_) {
+      $('#pubLink').select();
+      toast('URLを長押ししてコピーしてください');
+    }
+  });
+
+  async function refreshMfa() {
+    S.mfaEnroll = null;
+    $('#mfaEnrollBox').hidden = true;
+    $('#mfaSetMsg').className = 'msg';
+    $('#mfaSetMsg').textContent = '';
+    $('#mfaBtn').hidden = true;
+    $('#mfaStatus').textContent = '確認しています…';
+    try {
+      const { data, error } = await sb.auth.mfa.listFactors();
+      if (error) throw error;
+      const all = (data.all || data.totp || []).filter((f) => f.factor_type === 'totp' || !f.factor_type);
+      S.mfaFactor = all.find((f) => f.status === 'verified') || null;
+      $('#mfaStatus').textContent = S.mfaFactor
+        ? 'オン：ログインするたびに、認証アプリの確認コードが必要です'
+        : 'オフ：メールアドレスとパスワードだけでログインできます';
+      $('#mfaBtn').textContent = S.mfaFactor ? '二段階認証をオフにする' : '二段階認証を有効にする';
+      $('#mfaBtn').className = S.mfaFactor ? 'btn danger wide' : 'btn primary wide';
+      $('#mfaBtn').hidden = false;
+    } catch (e) {
+      $('#mfaStatus').textContent = msg(e);
+    }
+  }
+
+  $('#mfaBtn').addEventListener('click', async () => {
+    const m = $('#mfaSetMsg');
+    const btn = $('#mfaBtn');
+    m.className = 'msg'; m.textContent = '';
+    btn.disabled = true;
+    try {
+      if (S.mfaFactor) {
+        // オフにする
+        if (!confirm('二段階認証をオフにしますか？')) return;
+        const { error } = await sb.auth.mfa.unenroll({ factorId: S.mfaFactor.id });
+        if (error) throw error;
+        await refreshMfa();
+        toast('二段階認証をオフにしました');
+      } else if (!S.mfaEnroll) {
+        // 1. 途中でやめた設定を片づけてから、新しく QR コードを出す
+        const { data: list } = await sb.auth.mfa.listFactors();
+        const stale = ((list && list.all) || []).filter((f) => f.status !== 'verified');
+        for (const f of stale) await sb.auth.mfa.unenroll({ factorId: f.id });
+        const { data, error } = await sb.auth.mfa.enroll({ factorType: 'totp', issuer: 'Pintfit', friendlyName: `Pintfit ${Date.now()}` });
+        if (error) throw error;
+        S.mfaEnroll = data;
+        // QR コードは SVG の文字のまま届くことがあるので、画像として安全な形に直す
+        const qr = (data.totp.qr_code || '').replace(/^data:image\/svg\+xml;(charset=)?utf-?8,/i, '');
+        $('#mfaQr').src = qr.startsWith('data:') ? qr : 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qr);
+        $('#mfaSecret').value = data.totp.secret || '';
+        $('#mfaUri').href = data.totp.uri || '#';
+        $('#mfaEnrollCode').value = '';
+        $('#mfaEnrollBox').hidden = false;
+        btn.textContent = '確認して有効にする';
+      } else {
+        // 2. 認証アプリのコードで確かめて、有効にする
+        const code = $('#mfaEnrollCode').value.trim();
+        if (!/^\d{6}$/.test(code)) { m.textContent = '6桁の確認コードを入れてください'; return; }
+        const { error } = await sb.auth.mfa.challengeAndVerify({ factorId: S.mfaEnroll.id, code });
+        if (error) throw error;
+        await refreshMfa();
+        $('#mfaSetMsg').className = 'msg ok';
+        $('#mfaSetMsg').textContent = '二段階認証を有効にしました。次のログインから確認コードが必要です';
+      }
+    } catch (e) {
+      m.textContent = msg(e);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // ---------- 公開ティア表（ログインなしで見る画面） ----------
+  async function showPublic() {
+    showView('#publicView');
+    const fail = (text) => { $('#pubTitle').textContent = text; $('#pubBoard').hidden = true; };
+    try {
+      const { data, error } = await sb.rpc('get_public_tier', { p_token: PUBLIC_TOKEN });
+      if (error || !Array.isArray(data) || !data.length) { fail('このティア表は公開されていません'); return; }
+      const name = data[0].display_name;
+      $('#pubTitle').textContent = `${name} さんのお店ティア表`;
+      document.title = `${name} さんのお店ティア表 | Pintfit`;
+      const shops = data.filter((r) => r.name).map(normShop).map((x) => ({ ...x, avg: shopAvg(x) }))
+        .sort((a, b) => b.avg - a.avg || a.name.localeCompare(b.name, 'ja'));
+      $('#pubLead').textContent = shops.length ? `${shops.length}軒。味・雰囲気・コスパの平均でランク付けしています` : 'まだお店が登録されていません';
+      $('#pubBoard').innerHTML = tierBoardHtml(shops, false);
+    } catch (_) {
+      fail('ティア表を読み込めませんでした');
+    }
+  }
+
   // ---------- シート ----------
   function showSheet(sel) {
     closeSheets();
@@ -911,4 +1172,6 @@
     });
   });
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeSheets(); });
+
+  if (PUBLIC_TOKEN) showPublic();
 })();

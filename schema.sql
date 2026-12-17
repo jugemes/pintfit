@@ -58,3 +58,111 @@ create policy "shops_delete_own" on public.shops for delete to authenticated usi
 -- ログインした人がアプリからテーブルを使えるようにする
 grant select, insert, update, delete on public.drinks to authenticated;
 grant select, insert, update, delete on public.shops  to authenticated;
+
+-- =========================================================
+-- 追加（2回目）：評価の履歴・ティア表の公開・二段階認証
+-- ここから下も、何度実行してもエラーになりません
+-- =========================================================
+
+-- お店の評価の履歴
+create table if not exists public.shop_reviews (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  shop_id      uuid not null references public.shops(id) on delete cascade,
+  score_taste  smallint not null check (score_taste between 1 and 5),
+  score_vibe   smallint not null check (score_vibe  between 1 and 5),
+  score_value  smallint not null check (score_value between 1 and 5),
+  comment      text,
+  created_at   timestamptz not null default now()
+);
+create index if not exists shop_reviews_shop_idx on public.shop_reviews (shop_id, created_at);
+create index if not exists shop_reviews_user_idx on public.shop_reviews (user_id);
+
+-- 今までの評価を、最初の履歴として入れておく（何度実行しても重複しない）
+insert into public.shop_reviews (user_id, shop_id, score_taste, score_vibe, score_value, comment, created_at)
+select s.user_id, s.id, s.score_taste, s.score_vibe, s.score_value, s.comment, s.updated_at
+from public.shops s
+where not exists (select 1 from public.shop_reviews r where r.shop_id = s.id);
+
+alter table public.shop_reviews enable row level security;
+drop policy if exists "reviews_select_own" on public.shop_reviews;
+drop policy if exists "reviews_insert_own" on public.shop_reviews;
+drop policy if exists "reviews_update_own" on public.shop_reviews;
+drop policy if exists "reviews_delete_own" on public.shop_reviews;
+create policy "reviews_select_own" on public.shop_reviews for select to authenticated using ((select auth.uid()) = user_id);
+create policy "reviews_insert_own" on public.shop_reviews for insert to authenticated with check ((select auth.uid()) = user_id);
+create policy "reviews_update_own" on public.shop_reviews for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+create policy "reviews_delete_own" on public.shop_reviews for delete to authenticated using ((select auth.uid()) = user_id);
+grant select, insert, update, delete on public.shop_reviews to authenticated;
+
+-- 公開の設定（表示名・ティア表を公開するか・公開用の URL に使う合言葉）
+create table if not exists public.profiles (
+  user_id       uuid primary key default auth.uid() references auth.users(id) on delete cascade,
+  display_name  text not null default '名無しの酒呑み' check (char_length(display_name) between 1 and 30),
+  tier_public   boolean not null default false,
+  public_token  uuid not null default gen_random_uuid() unique,
+  updated_at    timestamptz not null default now()
+);
+alter table public.profiles enable row level security;
+drop policy if exists "profiles_select_own" on public.profiles;
+drop policy if exists "profiles_insert_own" on public.profiles;
+drop policy if exists "profiles_update_own" on public.profiles;
+drop policy if exists "profiles_delete_own" on public.profiles;
+create policy "profiles_select_own" on public.profiles for select to authenticated using ((select auth.uid()) = user_id);
+create policy "profiles_insert_own" on public.profiles for insert to authenticated with check ((select auth.uid()) = user_id);
+create policy "profiles_update_own" on public.profiles for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+create policy "profiles_delete_own" on public.profiles for delete to authenticated using ((select auth.uid()) = user_id);
+grant select, insert, update, delete on public.profiles to authenticated;
+
+-- 公開されたティア表を読む（URL を知っていれば、ログインしなくても見られる）
+-- 見せるのは 表示名・店名・エリア・3つの点数 だけ（飲んだ量やひとことは見せない）
+create or replace function public.get_public_tier(p_token uuid)
+returns table (display_name text, name text, area text, score_taste smallint, score_vibe smallint, score_value smallint)
+language sql stable security definer set search_path = ''
+as $$
+  select p.display_name, s.name, s.area, s.score_taste, s.score_vibe, s.score_value
+  from public.profiles p
+  left join public.shops s on s.user_id = p.user_id
+  where p.public_token = p_token and p.tier_public;
+$$;
+revoke all on function public.get_public_tier(uuid) from public;
+grant execute on function public.get_public_tier(uuid) to anon, authenticated;
+
+-- 公開しているティア表の一覧（ログインした人だけが見られる）
+create or replace function public.list_public_tiers()
+returns table (display_name text, public_token uuid, shop_count bigint, updated_at timestamptz)
+language sql stable security definer set search_path = ''
+as $$
+  select p.display_name, p.public_token, count(s.id), p.updated_at
+  from public.profiles p
+  left join public.shops s on s.user_id = p.user_id
+  where p.tier_public
+  group by p.user_id, p.display_name, p.public_token, p.updated_at
+  order by p.updated_at desc
+  limit 100;
+$$;
+revoke all on function public.list_public_tiers() from public, anon;
+grant execute on function public.list_public_tiers() to authenticated;
+
+-- 二段階認証：設定した人は、確認コードを入れてログインしたときだけデータを読み書きできる
+create or replace function public.mfa_ok()
+returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select coalesce((auth.jwt() ->> 'aal') = 'aal2', false)
+      or not exists (
+        select 1 from auth.mfa_factors f
+        where f.user_id = auth.uid() and f.status = 'verified'
+      );
+$$;
+revoke all on function public.mfa_ok() from public, anon;
+grant execute on function public.mfa_ok() to authenticated;
+
+drop policy if exists "drinks_mfa" on public.drinks;
+drop policy if exists "shops_mfa" on public.shops;
+drop policy if exists "reviews_mfa" on public.shop_reviews;
+drop policy if exists "profiles_mfa" on public.profiles;
+create policy "drinks_mfa"   on public.drinks       as restrictive for all to authenticated using (public.mfa_ok()) with check (public.mfa_ok());
+create policy "shops_mfa"    on public.shops        as restrictive for all to authenticated using (public.mfa_ok()) with check (public.mfa_ok());
+create policy "reviews_mfa"  on public.shop_reviews as restrictive for all to authenticated using (public.mfa_ok()) with check (public.mfa_ok());
+create policy "profiles_mfa" on public.profiles     as restrictive for all to authenticated using (public.mfa_ok()) with check (public.mfa_ok());
