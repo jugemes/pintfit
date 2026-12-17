@@ -44,9 +44,10 @@
     { label: 'ショット', ml: 30 },
     { label: 'グラス', ml: 125 },
     { label: '1合', ml: 180 },
-    { label: '缶', ml: 350 },
-    { label: '中ジョッキ', ml: 435 },
+    { label: '小ジョッキ', ml: 250 },
+    { label: '中ジョッキ・缶', ml: 350 }, // 中ジョッキは器が約435mlでも、泡を除いたビールは約350ml
     { label: 'ロング缶', ml: 500 },
+    { label: '大ジョッキ', ml: 600 },
     { label: 'パイント', ml: 568 },
   ];
   const SCORE_KEYS = ['taste', 'vibe', 'value'];
@@ -64,7 +65,7 @@
     sel: ymd(now0),
     statMode: 'month', statY: now0.getFullYear(), statM: now0.getMonth(),
     authMode: 'login',
-    editDrink: null, form: { kind: 'ビール', cups: 1 },
+    editDrink: null, form: { shops: [] },
     editShop: null, scores: { taste: 3, vibe: 3, value: 3 },
   };
 
@@ -337,51 +338,126 @@
   });
 
   // ---------- 記録フォーム ----------
-  $('#kindChips').innerHTML = KINDS.map((k) => `<button type="button" class="chip" data-kind="${esc(k.name)}">${esc(k.name)}</button>`).join('');
-  $('#sizeChips').innerHTML = SIZES.map((s) => `<button type="button" class="chip" data-ml="${s.ml}">${s.label}<small>${s.ml}</small></button>`).join('');
-
+  // 1回の記録 = お店（1〜6軒）× それぞれのお店で飲んだお酒（何種類でも）
   function lastOfKind(kind) {
     for (let i = S.drinks.length - 1; i >= 0; i--) if (S.drinks[i].kind === kind) return S.drinks[i];
     return null;
   }
-  function setKind(kind, fillDefaults) {
-    S.form.kind = kind;
-    $$('[data-kind]').forEach((b) => b.classList.toggle('on', b.dataset.kind === kind));
-    if (fillDefaults) {
-      const last = lastOfKind(kind);
-      const preset = KINDS.find((k) => k.name === kind) || KINDS[0];
-      $('#dMl').value = last ? last.volume_ml : preset.ml;
-      $('#dAbv').value = last ? last.abv : preset.abv;
-    }
-    syncSize(); calcDrink();
+  function lineFor(kind) {
+    const last = lastOfKind(kind);
+    const preset = KINDS.find((k) => k.name === kind) || KINDS[0];
+    const ml = last ? last.volume_ml : preset.ml;
+    return { kind, ml, abv: last ? last.abv : preset.abv, cups: 1, custom: !SIZES.some((s) => s.ml === ml) };
   }
-  function syncSize() {
-    const ml = Number($('#dMl').value);
-    $$('[data-ml]').forEach((b) => b.classList.toggle('on', Number(b.dataset.ml) === ml));
+  function defaultLine() {
+    const last = S.drinks[S.drinks.length - 1];
+    return lineFor(last ? last.kind : 'ビール');
   }
-  function setCups(n) {
-    S.form.cups = Math.max(1, Math.min(99, n));
-    $('#dCups').textContent = S.form.cups;
+
+  $('#hopChips').innerHTML = Array.from({ length: MAX_HOPS }, (_, i) => `<button type="button" class="chip" data-hops="${i + 1}">${i + 1}軒</button>`).join('');
+
+  function lineHtml(ln, editable) {
+    const size = ln.custom ? null : SIZES.find((s) => s.ml === ln.ml);
+    const kindOpts = KINDS.map((k) => `<option${k.name === ln.kind ? ' selected' : ''}>${esc(k.name)}</option>`).join('')
+      + (KINDS.some((k) => k.name === ln.kind) ? '' : `<option selected>${esc(ln.kind)}</option>`);
+    const sizeOpts = SIZES.map((s) => `<option value="${s.ml}"${size === s ? ' selected' : ''}>${s.label}（${s.ml}ml）</option>`).join('')
+      + `<option value="custom"${size ? '' : ' selected'}>量を入力する</option>`;
+    return '<div class="line">'
+      + '<div class="line-top">'
+      + `<select data-f="kind" aria-label="お酒の種類">${kindOpts}</select>`
+      + `<div class="stepper"><button type="button" data-step="-1" aria-label="減らす">−</button><output>${ln.cups}</output><button type="button" data-step="1" aria-label="増やす">＋</button></div>`
+      + (editable ? '<button type="button" class="line-del" data-del aria-label="このお酒を消す">×</button>' : '')
+      + '</div><div class="line-bottom">'
+      + `<select data-f="size" aria-label="1杯の量">${sizeOpts}</select>`
+      + `<label class="unit"${size ? ' hidden' : ''}><input type="number" data-f="ml" value="${ln.ml}" min="1" max="5000" inputmode="numeric" aria-label="1杯の量"><span>ml</span></label>`
+      + `<label class="unit"><input type="number" data-f="abv" value="${ln.abv}" min="0" max="100" step="0.5" inputmode="decimal" aria-label="度数"><span>%</span></label>`
+      + '</div></div>';
+  }
+
+  function renderForm() {
+    const f = S.form;
+    const multi = f.shops.length > 1;
+    const edit = !!S.editDrink;
+    $$('[data-hops]').forEach((b) => b.classList.toggle('on', Number(b.dataset.hops) === f.shops.length));
+    $('#shopBlocks').innerHTML = f.shops.map((sh, si) => `<div class="hop-block" data-si="${si}">`
+      + `<label class="field"><span>${multi ? `${si + 1}軒目` : '場所'}</span>`
+      + `<input type="text" list="placeList" maxlength="60" data-place value="${esc(sh.place)}" placeholder="${si === 0 ? '店名・自宅など' : '店名'}"></label>`
+      + `<div class="field"><span>飲んだお酒と杯数</span>`
+      + sh.lines.map((ln, li) => `<div data-li="${li}">${lineHtml(ln, !edit && sh.lines.length > 1)}</div>`).join('')
+      + (edit ? '' : `<button type="button" class="btn add-line" data-add>＋ お酒を追加</button>`)
+      + '</div></div>').join('');
     calcDrink();
   }
+
   function calcDrink() {
-    const ml = Number($('#dMl').value) || 0;
-    const abv = Number($('#dAbv').value) || 0;
-    const total = ml * totalCups();
-    const g = (total * abv) / 100 * 0.8;
-    $('#dCalc').textContent = `合計 ${fmtMl(total)}　純アルコール 約${fmtG(g)}`;
+    let total = 0, g = 0, cups = 0;
+    S.form.shops.forEach((sh) => sh.lines.forEach((ln) => {
+      const ml = Number(ln.ml) || 0;
+      total += ml * ln.cups; g += (ml * ln.cups * (Number(ln.abv) || 0)) / 100 * 0.8; cups += ln.cups;
+    }));
+    $('#dCalc').textContent = `合計 ${cups}杯・${fmtMl(total)}　純アルコール 約${fmtG(g)}`;
   }
-  $('#kindChips').addEventListener('click', (ev) => {
-    const b = ev.target.closest('[data-kind]'); if (b) setKind(b.dataset.kind, true);
+
+  function where(el) {
+    const block = el.closest('[data-si]');
+    const lineEl = el.closest('[data-li]');
+    const sh = block ? S.form.shops[Number(block.dataset.si)] : null;
+    const ln = sh && lineEl ? sh.lines[Number(lineEl.dataset.li)] : null;
+    return { sh, ln, lineEl };
+  }
+
+  $('#hopChips').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-hops]'); if (!b) return;
+    const n = Number(b.dataset.hops);
+    const shops = S.form.shops;
+    while (shops.length < n) shops.push({ place: '', lines: [defaultLine()] });
+    shops.length = n;
+    renderForm();
   });
-  $('#sizeChips').addEventListener('click', (ev) => {
-    const b = ev.target.closest('[data-ml]'); if (!b) return;
-    $('#dMl').value = b.dataset.ml; syncSize(); calcDrink();
+
+  $('#shopBlocks').addEventListener('click', (ev) => {
+    const t = ev.target;
+    const { sh, ln, lineEl } = where(t);
+    if (!sh) return;
+    const step = t.closest('[data-step]');
+    if (step && ln) {
+      ln.cups = Math.max(1, Math.min(99, ln.cups + Number(step.dataset.step)));
+      lineEl.querySelector('output').textContent = ln.cups;
+      calcDrink();
+    } else if (t.closest('[data-del]') && ln) {
+      sh.lines.splice(sh.lines.indexOf(ln), 1);
+      renderForm();
+    } else if (t.closest('[data-add]')) {
+      sh.lines.push(lineFor(sh.lines[sh.lines.length - 1].kind === 'ビール' ? 'ハイボール' : 'ビール'));
+      renderForm();
+    }
   });
-  $('#dMl').addEventListener('input', () => { syncSize(); calcDrink(); });
-  $('#dAbv').addEventListener('input', calcDrink);
-  $('#cupMinus').addEventListener('click', () => setCups(S.form.cups - 1));
-  $('#cupPlus').addEventListener('click', () => setCups(S.form.cups + 1));
+
+  $('#shopBlocks').addEventListener('input', (ev) => {
+    const t = ev.target;
+    const { sh, ln } = where(t);
+    if (!sh) return;
+    if (t.matches('[data-place]')) { sh.place = t.value; return; }
+    if (!ln) return;
+    if (t.dataset.f === 'ml') ln.ml = t.value === '' ? '' : Number(t.value);
+    if (t.dataset.f === 'abv') ln.abv = t.value === '' ? '' : Number(t.value);
+    calcDrink();
+  });
+
+  $('#shopBlocks').addEventListener('change', (ev) => {
+    const t = ev.target;
+    const { sh, ln } = where(t);
+    if (!sh || !ln) return;
+    if (t.dataset.f === 'kind') {
+      const cups = ln.cups;
+      Object.assign(ln, lineFor(t.value), { cups });
+      renderForm();
+    } else if (t.dataset.f === 'size') {
+      if (t.value === 'custom') ln.custom = true;
+      else { ln.custom = false; ln.ml = Number(t.value); }
+      renderForm();
+    }
+  });
 
   function fillPlaceList() {
     const set = new Set();
@@ -390,118 +466,63 @@
     $('#placeList').innerHTML = Array.from(set).map((p) => `<option value="${esc(p)}"></option>`).join('');
   }
 
-  // 軒数と、お店ごとの店名・杯数
-  $('#hopChips').innerHTML = Array.from({ length: MAX_HOPS }, (_, i) => `<button type="button" class="chip" data-hops="${i + 1}">${i + 1}軒</button>`).join('');
-  S.form.hops = 1;
-  S.form.hopCups = [1];
-  function currentPlaces() {
-    return $$('#placeInputs input').map((el) => el.value);
-  }
-  function totalCups() {
-    return S.form.hops > 1 ? S.form.hopCups.slice(0, S.form.hops).reduce((a, b) => a + b, 0) : S.form.cups;
-  }
-  function setHops(n, values) {
-    const vals = values || currentPlaces();
-    const multi = n > 1;
-    // 1軒 → 複数軒に切り替えたときは、上の杯数を 1軒目に引き継ぐ
-    if (multi && S.form.hops === 1) S.form.hopCups[0] = S.form.cups;
-    S.form.hops = Math.max(1, Math.min(MAX_HOPS, n));
-    for (let i = 0; i < S.form.hops; i++) if (!S.form.hopCups[i]) S.form.hopCups[i] = 1;
-    $$('[data-hops]').forEach((b) => b.classList.toggle('on', Number(b.dataset.hops) === S.form.hops));
-    $('#cupsField').style.visibility = multi ? 'hidden' : '';
-    let html = '';
-    for (let i = 0; i < S.form.hops; i++) {
-      const label = multi ? `${i + 1}軒目（店名と杯数）` : '場所';
-      const input = `<input type="text" list="placeList" maxlength="60" placeholder="${i === 0 ? '店名・自宅など' : '店名'}" value="${esc(vals[i] || '')}" aria-label="${label}">`;
-      if (!multi) {
-        html += `<label class="field"><span>${label}</span>${input}</label>`;
-      } else {
-        html += `<div class="field hop-row"><span>${label}</span><div class="hop-line">${input}`
-          + `<div class="stepper"><button type="button" data-hop-step="-1" data-i="${i}" aria-label="減らす">−</button>`
-          + `<output data-hop-out="${i}">${S.form.hopCups[i]}</output>`
-          + `<button type="button" data-hop-step="1" data-i="${i}" aria-label="増やす">＋</button></div></div></div>`;
-      }
-    }
-    $('#placeInputs').innerHTML = html;
-    calcDrink();
-  }
-  $('#hopChips').addEventListener('click', (ev) => {
-    const b = ev.target.closest('[data-hops]'); if (b) setHops(Number(b.dataset.hops));
-  });
-  $('#placeInputs').addEventListener('click', (ev) => {
-    const b = ev.target.closest('[data-hop-step]'); if (!b) return;
-    const i = Number(b.dataset.i);
-    S.form.hopCups[i] = Math.max(1, Math.min(99, S.form.hopCups[i] + Number(b.dataset.hopStep)));
-    $(`[data-hop-out="${i}"]`).textContent = S.form.hopCups[i];
-    calcDrink();
-  });
-
   function openDrink(rec, day) {
     S.editDrink = rec;
     $('#drinkMsg').textContent = '';
-    $('#drinkTitle').textContent = rec ? '記録を直す' : '一杯を記録';
+    $('#drinkTitle').textContent = rec ? '記録を直す' : '飲んだお酒を記録';
     $('#drinkSave').textContent = rec ? '保存する' : '記録する';
     $('#drinkDelete').hidden = !rec;
+    $('#hopField').hidden = !!rec; // 直すときは 1 件ずつ
     fillPlaceList();
     if (rec) {
       $('#dDate').value = rec._day;
       $('#dTime').value = hm(rec._d);
-      $('#dMl').value = rec.volume_ml;
-      $('#dAbv').value = rec.abv;
-      $('#hopField').hidden = true; // 直すときは 1 件（1 軒）ずつ
-      S.form.hops = 1;
-      setCups(rec.cups);
-      setHops(1, placesOf(rec));
       $('#dNote').value = rec.note || '';
-      setKind(rec.kind, false);
+      S.form = { shops: [{ place: rec.place || '', lines: [{
+        kind: rec.kind, ml: rec.volume_ml, abv: rec.abv, cups: rec.cups, custom: !SIZES.some((s) => s.ml === rec.volume_ml),
+      }] }] };
     } else {
       const n = new Date();
       const d = day || (S.tab === 'cal' ? S.sel : ymd(n));
       $('#dDate').value = d;
       $('#dTime').value = d === ymd(n) ? hm(n) : '20:00';
-      const last = S.drinks[S.drinks.length - 1];
-      $('#hopField').hidden = false;
-      S.form.hops = 1;
-      S.form.hopCups = [1];
-      setCups(1);
-      setHops(1, []);
       $('#dNote').value = '';
-      setKind(last ? last.kind : 'ビール', true);
+      S.form = { shops: [{ place: '', lines: [defaultLine()] }] };
     }
+    renderForm();
     showSheet('#drinkSheet');
   }
 
   $('#drinkForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const m = $('#drinkMsg');
+    m.textContent = '';
     const date = $('#dDate').value, time = $('#dTime').value;
-    const ml = Math.round(Number($('#dMl').value));
-    const abv = Number($('#dAbv').value);
     if (!date || !time) { m.textContent = '日付と時刻を入れてください'; return; }
-    if (!(ml > 0 && ml <= 5000)) { m.textContent = '量は1〜5000mlで入れてください'; return; }
-    if (!(abv >= 0 && abv <= 100)) { m.textContent = '度数は0〜100%で入れてください'; return; }
     const [Y, M, D] = date.split('-').map(Number);
     const [h, mi] = time.split(':').map(Number);
-    const base = {
-      kind: S.form.kind,
-      volume_ml: ml,
-      abv: Math.round(abv * 10) / 10,
-      note: $('#dNote').value.trim() || null,
-    };
-    const places = currentPlaces().map((x) => x.trim());
-    // お店ごとに 1 件。2軒目以降は 1 時間ずつ後ろにずらす（日付はまたがない）
+    const note = $('#dNote').value.trim() || null;
+    const dayEnd = new Date(Y, M - 1, D, 23, 59);
     const rows = [];
-    const n = S.editDrink ? 1 : S.form.hops;
-    for (let i = 0; i < n; i++) {
-      const t = new Date(Y, M - 1, D, h + i, mi);
-      const dayEnd = new Date(Y, M - 1, D, 23, 59);
-      rows.push({
-        ...base,
-        drunk_at: (t > dayEnd ? dayEnd : t).toISOString(),
-        cups: n > 1 ? S.form.hopCups[i] : S.form.cups,
-        place: places[i] || null,
-      });
+    for (let si = 0; si < S.form.shops.length; si++) {
+      const sh = S.form.shops[si];
+      // 2軒目以降は 1 時間ずつ後ろにずらす（日付はまたがない）。同じお店の中は 1 分ずつ
+      for (let li = 0; li < sh.lines.length; li++) {
+        const ln = sh.lines[li];
+        const ml = Math.round(Number(ln.ml));
+        const abv = Number(ln.abv);
+        if (!(ml > 0 && ml <= 5000)) { m.textContent = `${ln.kind}の量は1〜5000mlで入れてください`; return; }
+        if (ln.abv === '' || !(abv >= 0 && abv <= 100)) { m.textContent = `${ln.kind}の度数は0〜100%で入れてください`; return; }
+        const t = S.editDrink ? new Date(Y, M - 1, D, h, mi) : new Date(Y, M - 1, D, h + si, mi + li);
+        rows.push({
+          drunk_at: (t > dayEnd && !S.editDrink ? dayEnd : t).toISOString(),
+          kind: ln.kind, volume_ml: ml, abv: Math.round(abv * 10) / 10, cups: ln.cups,
+          place: sh.place.trim() || null,
+          note: rows.length === 0 || S.editDrink ? note : null,
+        });
+      }
     }
+    if (!rows.length) { m.textContent = 'お酒を1つ以上入れてください'; return; }
     const btn = $('#drinkSave');
     btn.disabled = true;
     try {
@@ -524,7 +545,8 @@
       closeSheets();
       renderAll();
       const g = newRows.reduce((a, r) => a + alc(r), 0);
-      toast(S.editDrink ? '保存しました' : `記録しました（${newRows.length > 1 ? newRows.length + '軒・' : ''}${fmtG(g)}）`);
+      const cups = newRows.reduce((a, r) => a + r.cups, 0);
+      toast(S.editDrink ? '保存しました' : `記録しました（${cups}杯・${fmtG(g)}）`);
     } catch (e) {
       m.textContent = msg(e);
     } finally {

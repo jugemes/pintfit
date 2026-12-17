@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.json?v=1">
 <link rel="icon" type="image/png" href="icons/icon-192.png?v=1">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=1">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 
@@ -94,24 +94,15 @@
 <div id="drinkSheet" class="sheet-wrap" hidden>
   <form class="sheet" id="drinkForm">
     <div class="sheet-head">
-      <h3 id="drinkTitle">一杯を記録</h3>
+      <h3 id="drinkTitle">飲んだお酒を記録</h3>
       <button type="button" class="link-btn" data-close>閉じる</button>
     </div>
     <div class="row2">
       <label class="field"><span>日付</span><input type="date" id="dDate" required></label>
       <label class="field"><span>時刻</span><input type="time" id="dTime" required></label>
     </div>
-    <div class="field"><span>お酒</span><div class="chips" id="kindChips"></div></div>
-    <div class="field"><span>量</span><div class="chips" id="sizeChips"></div></div>
-    <div class="row3">
-      <label class="field"><span>1杯の量 (ml)</span><input type="number" id="dMl" min="1" max="5000" step="1" inputmode="numeric" required></label>
-      <label class="field"><span>度数 (%)</span><input type="number" id="dAbv" min="0" max="100" step="0.5" inputmode="decimal" required></label>
-      <div class="field" id="cupsField"><span>杯数</span>
-        <div class="stepper"><button type="button" id="cupMinus" aria-label="減らす">−</button><output id="dCups">1</output><button type="button" id="cupPlus" aria-label="増やす">＋</button></div>
-      </div>
-    </div>
     <div class="field" id="hopField"><span>何軒行った？</span><div class="chips" id="hopChips"></div></div>
-    <div id="placeInputs"></div>
+    <div id="shopBlocks"></div>
     <datalist id="placeList"></datalist>
     <label class="field"><span>メモ</span><input type="text" id="dNote" maxlength="200" placeholder="銘柄・一緒にいた人など"></label>
     <p class="calc" id="dCalc"></p>
@@ -149,6 +140,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=1"></script>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

@@ -374,3 +374,34 @@ h1, h2, h3 { margin: 0; }
 .line-body { flex: 1; min-width: 0; }
 .line-body p { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
 .hop-line { display: grid; grid-template-columns: 1fr 128px; gap: 8px; }
+
+/* ---------- 記録フォーム：お店ごとのお酒 ---------- */
+.hop-block + .hop-block { border-top: 2px dashed var(--line); padding-top: 12px; }
+.line {
+  background: var(--card); border: 2px solid var(--ink); border-radius: 10px;
+  padding: 8px; margin-bottom: 8px;
+}
+.line-top { display: flex; gap: 6px; align-items: stretch; }
+.line-top select { flex: 1; min-width: 0; }
+.line-top .stepper { flex: none; width: 124px; height: 44px; }
+.line-bottom { display: flex; gap: 6px; margin-top: 6px; }
+.line-bottom select { flex: 1; min-width: 0; }
+.line select {
+  min-height: 44px; padding: 0 10px;
+  border: 2px solid var(--ink); border-radius: 8px; background: #fff;
+  font-size: 16px; font-weight: 700; color: var(--ink);
+}
+.line-bottom select { font-weight: 400; }
+.unit {
+  flex: none; display: flex; align-items: center;
+  border: 2px solid var(--ink); border-radius: 8px; background: #fff; padding-right: 8px;
+}
+.unit input { width: 58px; min-height: 40px; border: 0; padding: 0 4px 0 8px; font-size: 16px; background: transparent; }
+.unit input:focus { outline: none; }
+.unit:focus-within { outline: 3px solid var(--amber); outline-offset: 1px; }
+.unit span { font-size: 14px; color: var(--muted); }
+.line-del {
+  flex: none; width: 44px; border: 2px solid var(--brick); border-radius: 8px;
+  background: var(--card); color: var(--brick); font-size: 20px; font-weight: 700;
+}
+.btn.add-line { width: 100%; min-height: 44px; box-shadow: none; border-style: dashed; background: transparent; }
