@@ -656,23 +656,36 @@
   }
 
   // ---------- お店 ----------
-  function visits(name) {
+  // 店名の照合では、空白・全角半角・大文字小文字の違いを無視する（同じお店が重複しないように）
+  const keyOf = (name) => String(name || '').normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+  const findShopByName = (name, exceptId) => S.shops.find((x) => x.id !== exceptId && keyOf(x.name) === keyOf(name));
+  const mdOf = (d) => `${d.getMonth() + 1}/${d.getDate()}`;
+  function visits(shop) {
+    const key = keyOf(shop.name);
+    const rated = shop.updated_at ? new Date(shop.updated_at) : null;
     const days = new Set();
+    const since = new Set();
     let cups = 0;
-    S.drinks.forEach((r) => { if (r.place === name) { days.add(r._day); cups += r.cups; } });
-    return { days: days.size, cups };
+    S.drinks.forEach((r) => {
+      if (keyOf(r.place) !== key) return;
+      days.add(r._day); cups += r.cups;
+      // 評価した日より後の来店（評価を見直すきっかけ）
+      if (rated && r._day > ymd(rated)) since.add(r._day);
+    });
+    return { days: days.size, cups, since: since.size };
   }
   // 「＋ 飲んだ」で入れた場所のうち、まだ評価していないお店（自宅などは除く）
   const HOME_RE = /^(自宅|家|うち|ウチ|実家|宅飲み|家飲み)$/;
   function pendingShops() {
-    const rated = new Set(S.shops.map((s) => s.name));
+    const rated = new Set(S.shops.map((s) => keyOf(s.name)));
     const map = new Map();
     S.drinks.forEach((r) => {
-      if (!r.place || rated.has(r.place) || HOME_RE.test(r.place)) return;
-      let v = map.get(r.place);
-      if (!v) { v = { name: r.place, days: new Set(), cups: 0, last: r._d }; map.set(r.place, v); }
+      const k = keyOf(r.place);
+      if (!k || rated.has(k) || HOME_RE.test(r.place.trim())) return;
+      let v = map.get(k);
+      if (!v) { v = { name: r.place, days: new Set(), cups: 0, last: r._d }; map.set(k, v); }
       v.days.add(r._day); v.cups += r.cups;
-      if (r._d > v.last) v.last = r._d;
+      if (r._d >= v.last) { v.last = r._d; v.name = r.place; }
     });
     return Array.from(map.values()).sort((a, b) => b.last - a.last);
   }
@@ -698,12 +711,14 @@
     $('#shopList').innerHTML = shops.length
       ? shops.map((s) => {
         const t = tierOf(s.avg);
-        const v = visits(s.name);
+        const v = visits(s);
+        const ratedAt = s.updated_at ? new Date(s.updated_at) : null;
         return `<button type="button" class="card shop-card" data-shop="${esc(s.id)}">`
           + `<span class="badge ${t}">${t}</span>`
           + `<span class="info"><b>${esc(s.name)}</b><small>${esc([s.area, v.days ? `来店 ${v.days}回・${v.cups}杯` : ''].filter(Boolean).join('・') || '　')}</small>`
-          + `<small>味 ${s.score_taste}・雰囲気 ${s.score_vibe}・コスパ ${s.score_value}</small>`
+          + `<small>味 ${s.score_taste}・雰囲気 ${s.score_vibe}・コスパ ${s.score_value}${ratedAt ? `（${mdOf(ratedAt)} 評価）` : ''}</small>`
           + (s.comment ? `<small>${esc(s.comment)}</small>` : '')
+          + (v.since ? `<span class="revisit">評価のあと ${v.since}回来店・印象が変わったら見直そう</span>` : '')
           + `</span><span class="score"><b>${s.avg.toFixed(1)}</b>平均</span></button>`;
       }).join('')
       : '<p class="empty card">「＋ 飲んだ」で場所に店名を入れると、上の「評価待ち」に出てきます。「＋ お店」からも追加できます</p>';
@@ -732,11 +747,21 @@
       box.querySelectorAll('.star').forEach((b) => b.classList.toggle('on', Number(b.dataset.v) <= v));
     });
     const avg = (S.scores.taste + S.scores.vibe + S.scores.value) / 3;
-    $('#sCalc').textContent = `平均 ${avg.toFixed(1)} → ${tierOf(avg)}ランク`;
+    let text = `平均 ${avg.toFixed(1)} → ${tierOf(avg)}ランク`;
+    const prev = S.editShop;
+    if (prev) {
+      const pa = shopAvg(prev);
+      const at = prev.updated_at ? `${mdOf(new Date(prev.updated_at))} の評価：` : '前回：';
+      text += `（${at}${pa.toFixed(1)} → ${tierOf(pa)}）`;
+    }
+    $('#sCalc').textContent = text;
   }
 
   function openShop(s, name) {
+    // 同じ名前のお店がもうあれば、新しく作らずにそのお店の評価を直す
+    if (!s && name) s = findShopByName(name) || null;
     S.editShop = s;
+    $('#shopMsg').className = 'msg';
     $('#shopMsg').textContent = '';
     $('#shopTitle').textContent = s ? 'お店の評価を直す' : 'お店を評価';
     $('#shopDelete').hidden = !s;
@@ -748,11 +773,29 @@
     showSheet('#shopSheet');
   }
 
+  // 新しく入れた店名が登録済みなら、そのお店の今の評価を開く
+  $('#sName').addEventListener('change', () => {
+    if (S.editShop) return;
+    const ex = findShopByName($('#sName').value);
+    if (!ex) return;
+    openShop(ex);
+    $('#shopMsg').className = 'msg ok';
+    $('#shopMsg').textContent = '登録済みのお店です。今の評価を変えられます';
+  });
+
   $('#shopForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const m = $('#shopMsg');
-    const name = $('#sName').value.trim();
+    const name = $('#sName').value.trim().replace(/\s+/g, ' ');
     if (!name) { m.textContent = '店名を入れてください'; return; }
+    // 「＋ お店」で、もうあるお店の名前を入れたときは、そのお店の評価を更新する
+    let target = S.editShop;
+    const same = findShopByName(name, target ? target.id : undefined);
+    if (same) {
+      if (target) { m.textContent = `「${same.name}」はもう登録されています。別の名前にしてください`; return; }
+      target = same;
+    }
+    const oldName = target ? target.name : null;
     const payload = {
       name,
       area: $('#sArea').value.trim() || null,
@@ -763,16 +806,26 @@
     btn.disabled = true;
     try {
       let res;
-      if (S.editShop) {
-        res = await sb.from('shops').update({ ...payload, updated_at: new Date().toISOString() }).eq('id', S.editShop.id).select().single();
+      if (target) {
+        res = await sb.from('shops').update({ ...payload, updated_at: new Date().toISOString() }).eq('id', target.id).select().single();
       } else {
         res = await sb.from('shops').insert({ ...payload, user_id: S.user.id }).select().single();
       }
       if (res.error) throw res.error;
       const row = normShop(res.data);
       S.shops = S.shops.filter((x) => x.id !== row.id).concat(row);
+      // 店名を変えたときは、これまでの飲んだ記録の場所も新しい名前にそろえる
+      if (oldName && oldName !== row.name) {
+        const ids = S.drinks.filter((r) => keyOf(r.place) === keyOf(oldName)).map((r) => r.id);
+        if (ids.length) {
+          const up = await sb.from('drinks').update({ place: row.name }).in('id', ids);
+          if (up.error) throw up.error;
+          S.drinks.forEach((r) => { if (ids.includes(r.id)) r.place = row.name; });
+        }
+      }
       closeSheets(); renderAll();
-      toast(`${row.name} は ${tierOf(shopAvg(row))}ランク`);
+      toast(same && !S.editShop ? `「${row.name}」は登録済みなので、評価を更新しました（${tierOf(shopAvg(row))}ランク）`
+        : `${row.name} は ${tierOf(shopAvg(row))}ランク`);
     } catch (e) {
       m.textContent = msg(e);
     } finally {
