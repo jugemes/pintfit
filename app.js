@@ -1091,8 +1091,10 @@
         }
       }
       closeSheets(); renderAll();
-      toast(same && !S.editShop ? `「${row.name}」は登録済みなので、評価を更新しました（${tierOf(shopAvg(row))}ランク）`
-        : `${row.name} は ${tierOf(shopAvg(row))}ランク`);
+      const left = pendingShops().length;
+      if (left && S.tab === 'shops') window.scrollTo(0, 0); // 評価待ちはお店タブのいちばん上
+      toast((same && !S.editShop ? `「${row.name}」は登録済みなので、評価を更新しました（${tierOf(shopAvg(row))}ランク）`
+        : `${row.name} は ${tierOf(shopAvg(row))}ランク`) + (left ? `。評価待ちはあと${left}軒` : ''));
     } catch (e) {
       m.textContent = msg(e);
     } finally {
@@ -1366,14 +1368,21 @@
   }
 
   // ---------- シート ----------
+  let lockedY = null;
   function showSheet(sel) {
     closeSheets();
     $(sel).hidden = false;
-    document.body.style.overflow = 'hidden';
+    lockedY = window.scrollY;
+    const b = document.body.style;
+    b.position = 'fixed'; b.top = `-${lockedY}px`; b.left = '0'; b.right = '0'; b.overflow = 'hidden';
   }
   function closeSheets() {
     $$('.sheet-wrap').forEach((w) => { w.hidden = true; });
-    document.body.style.overflow = '';
+    if (lockedY === null) return;
+    const b = document.body.style;
+    b.position = ''; b.top = ''; b.left = ''; b.right = ''; b.overflow = '';
+    window.scrollTo(0, lockedY);
+    lockedY = null;
   }
   $$('.sheet-wrap').forEach((w) => {
     w.addEventListener('click', (ev) => {

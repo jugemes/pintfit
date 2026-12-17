@@ -332,7 +332,7 @@ h1, h2, h3 { margin: 0; }
 .sheet {
   width: 100%; max-width: 560px;
   max-height: calc(100dvh - 24px - var(--safe-t));
-  overflow-y: auto; -webkit-overflow-scrolling: touch;
+  overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
   background: var(--paper);
   border: 2px solid var(--ink); border-bottom: 0;
   border-radius: 16px 16px 0 0;
