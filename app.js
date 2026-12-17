@@ -50,8 +50,8 @@
     { label: 'パイント', ml: 568 },
     { label: '大ジョッキ', ml: 600 },
     { label: '大瓶', ml: 633 },
-    { label: 'メガジョッキ', ml: 1000 },
-    { label: 'ウルトラメガジョッキ', ml: 2000 },
+    { label: 'メガジョッキ', ml: 800 },
+    { label: 'ウルトラメガジョッキ', ml: 1000 },
   ];
   const SCORE_KEYS = ['taste', 'vibe', 'value'];
   const TIERS = ['S', 'A', 'B', 'C', 'D'];
