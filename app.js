@@ -21,6 +21,7 @@
   // 0:00〜4:59 は「翌0:30」のように表示する
   const timeLabel = (d) => (d.getHours() < DAY_START_H ? `<small>翌</small>${hm(d)}` : hm(d));
   const addHour = (t, n) => { const [h, m] = (t || '20:00').split(':').map(Number); return `${pad((h + n + 24) % 24)}:${pad(m)}`; };
+  const byTime = (a, b) => (a._d - b._d) || String(a.created_at || '').localeCompare(String(b.created_at || ''));
   const parseYmd = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
   const WD = ['日', '月', '火', '水', '木', '金', '土'];
   const vol = (r) => r.volume_ml * r.cups;
@@ -311,7 +312,7 @@
   async function loadData() {
     try {
       const [d, s] = await Promise.all([fetchAll('drinks', 'drunk_at'), fetchAll('shops', 'created_at')]);
-      S.drinks = d.map(norm);
+      S.drinks = d.map(norm).sort(byTime);
       S.shops = s.map(normShop);
       renderAll();
     } catch (e) {
@@ -464,7 +465,7 @@
       html += `<div class="line-box${won ? ' won' : ''}">${won ? '<span class="line-mark">WIN</span>' : ''}`
         + `<div class="line-body"><div class="meter-bar"><i style="width:${lp}%"></i></div>`
         + `<p>ビール換算 <b>${fmtMl(beerMl(v.g))}</b>（実際に飲んだ量 ${fmtMl(v.ml)}）／ WINライン ビール${LINE_L}L</p></div></div>`;
-      const items = v.items.slice().sort((a, b) => a._d - b._d);
+      const items = v.items.slice().sort(byTime);
       html += items.map((r) => `<button type="button" class="entry" data-drink="${esc(r.id)}">`
         + `<span class="entry-time">${timeLabel(r._d)}</span>`
         + `<span class="entry-main"><b>${esc(r.kind)}　${fmtMl(r.volume_ml)}${r.cups > 1 ? ' × ' + r.cups : ''}</b>`
@@ -615,6 +616,23 @@
     $('#placeList').innerHTML = Array.from(set).map((p) => `<option value="${esc(p)}"></option>`).join('');
   }
 
+  // 新しい記録の時刻の初期値。入力した順に並ぶように、その日の最後の記録より必ず後にする
+  //  - 今日：今の時刻（最後の記録より前になるときは、その 1 分後）
+  //  - 前の日：最後の記録の 1 時間後（記録がなければ 20:00）
+  //  いずれも朝5時の区切りをまたがないようにする
+  function defaultTime(d) {
+    const n = new Date();
+    const sameDay = S.drinks.filter((r) => r._day === d);
+    const last = sameDay.length ? sameDay[sameDay.length - 1]._d : null;
+    if (!last) return d === todayKey() ? hm(n) : '20:00';
+    if (d === todayKey() && n > last) return hm(n);
+    for (const add of (d === todayKey() ? [60e3] : [3600e3, 60e3])) {
+      const c = new Date(last.getTime() + add);
+      if (dayKeyOf(c) === d) return hm(c);
+    }
+    return '04:59';
+  }
+
   function openDrink(rec, day) {
     S.editDrink = rec;
     $('#drinkMsg').textContent = '';
@@ -634,9 +652,7 @@
       const d = day || (S.tab === 'cal' ? S.sel : todayKey());
       $('#dDate').value = d;
       // 時刻の初期値：今日なら今の時刻。その日にもう記録があれば、最後の記録の 1 時間後。なければ 20:00
-      const sameDay = S.drinks.filter((r) => r._day === d);
-      const time = d === todayKey() ? hm(n)
-        : sameDay.length ? addHour(hm(sameDay[sameDay.length - 1]._d), 1) : '20:00';
+      const time = defaultTime(d);
       $('#dNote').value = '';
       S.form = { shops: [{ place: '', time, lines: [defaultLine()] }] };
     }
@@ -691,7 +707,7 @@
       }
       const newRows = saved.map(norm);
       const ids = new Set(newRows.map((r) => r.id));
-      S.drinks = S.drinks.filter((x) => !ids.has(x.id)).concat(newRows).sort((a, b) => a._d - b._d);
+      S.drinks = S.drinks.filter((x) => !ids.has(x.id)).concat(newRows).sort(byTime);
       const row = newRows[0];
       S.sel = row._day;
       S.calY = row._d.getFullYear(); S.calM = row._d.getMonth();
