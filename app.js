@@ -531,8 +531,8 @@
       + `<label class="field"><span>${multi ? '入った時刻' : '時刻'}</span><input type="time" data-time value="${esc(sh.time)}" required></label>`
       + '</div><p class="night-hint" hidden></p>'
       + `<div class="field"><span>飲んだお酒と杯数</span>`
-      + sh.lines.map((ln, li) => `<div data-li="${li}">${lineHtml(ln, !edit && sh.lines.length > 1)}</div>`).join('')
-      + (edit ? '' : `<button type="button" class="btn add-line" data-add>＋ お酒を追加</button>`)
+      + sh.lines.map((ln, li) => `<div data-li="${li}">${lineHtml(ln, edit ? li > 0 : sh.lines.length > 1)}</div>`).join('')
+      + `<button type="button" class="btn add-line" data-add>${edit ? '＋ 入れ忘れたお酒を追加' : '＋ お酒を追加'}</button>`
       + '</div></div>').join('');
     calcDrink();
     nightHints();
@@ -699,12 +699,12 @@
         const abv = Number(ln.abv);
         if (!(ml > 0 && ml <= 5000)) { m.textContent = `${ln.kind}の量は1〜5000mlで入れてください`; return; }
         if (ln.abv === '' || !(abv >= 0 && abv <= 100)) { m.textContent = `${ln.kind}の度数は0〜100%で入れてください`; return; }
-        const t = new Date(Y, M - 1, D + dayAdd, h, mi + (S.editDrink ? 0 : li));
+        const t = new Date(Y, M - 1, D + dayAdd, h, mi + li);
         rows.push({
           drunk_at: t.toISOString(),
           kind: ln.kind, volume_ml: ml, abv: Math.round(abv * 10) / 10, cups: ln.cups,
           place: sh.place.trim() || null,
-          note: rows.length === 0 || S.editDrink ? note : null,
+          note: rows.length === 0 ? note : null,
         });
       }
     }
@@ -717,6 +717,17 @@
         const res = await sb.from('drinks').update(rows[0]).eq('id', S.editDrink.id).select().single();
         if (res.error) throw res.error;
         saved = [res.data];
+        // 入れ忘れたお酒は、同じお店・同じ時刻の新しい記録として足す
+        if (rows.length > 1) {
+          const add = await sb.from('drinks').insert(rows.slice(1).map((r) => ({ ...r, user_id: S.user.id }))).select();
+          if (add.error) {
+            const up = norm(res.data);
+            S.drinks = S.drinks.filter((x) => x.id !== up.id).concat([up]).sort(byTime);
+            renderAll();
+            throw add.error;
+          }
+          saved = saved.concat(add.data);
+        }
       } else {
         const res = await sb.from('drinks').insert(rows.map((r) => ({ ...r, user_id: S.user.id }))).select();
         if (res.error) throw res.error;
@@ -732,7 +743,8 @@
       renderAll();
       const g = newRows.reduce((a, r) => a + alc(r), 0);
       const cups = newRows.reduce((a, r) => a + r.cups, 0);
-      toast(S.editDrink ? '保存しました' : `記録しました（${cups}杯・${fmtG(g)}）`);
+      toast(!S.editDrink ? `記録しました（${cups}杯・${fmtG(g)}）`
+        : newRows.length > 1 ? `保存しました（${newRows.slice(1).map((r) => r.kind).join('・')}を追加）` : '保存しました');
     } catch (e) {
       m.textContent = msg(e);
     } finally {
