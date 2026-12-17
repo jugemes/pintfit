@@ -46,9 +46,10 @@
     { label: '1合', ml: 180 },
     { label: '小ジョッキ', ml: 250 },
     { label: '中ジョッキ・缶', ml: 350 }, // 中ジョッキは器が約435mlでも、泡を除いたビールは約350ml
-    { label: 'ロング缶', ml: 500 },
-    { label: '大ジョッキ', ml: 600 },
+    { label: '中瓶・ロング缶', ml: 500 },
     { label: 'パイント', ml: 568 },
+    { label: '大ジョッキ', ml: 600 },
+    { label: '大瓶', ml: 633 },
   ];
   const SCORE_KEYS = ['taste', 'vibe', 'value'];
   const TIERS = ['S', 'A', 'B', 'C', 'D'];
