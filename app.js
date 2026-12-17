@@ -185,6 +185,22 @@
       toast(msg(e));
     }
   }
+  // 記録を始めた日（登録日。登録日より前の日付で記録していれば、その日から）
+  function startDay() {
+    let d = S.user && S.user.created_at ? new Date(S.user.created_at) : new Date();
+    if (S.drinks.length && S.drinks[0]._d < d) d = S.drinks[0]._d;
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  }
+  // 期間 [start, end) のうち、記録を始めた日から今日までの日数
+  function trackedDays(start, end) {
+    const n = new Date();
+    const tomorrow = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1);
+    const first = startDay();
+    const s = start > first ? start : first;
+    const e = end < tomorrow ? end : tomorrow;
+    return Math.max(0, Math.round((e - s) / 864e5));
+  }
+
   function byDayMap(list) {
     const map = new Map();
     for (const r of list) {
@@ -238,6 +254,7 @@
     const startW = new Date(y, m, 1).getDay();
     const days = new Date(y, m + 1, 0).getDate();
     const today = ymd(new Date());
+    const firstKey = ymd(startDay());
 
     let html = WD.map((w, i) => `<div class="wd${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}">${w}</div>`).join('');
     for (let i = 0; i < startW; i++) html += '<div class="day empty"></div>';
@@ -248,6 +265,7 @@
       const cls = ['day'];
       if (key === today) cls.push('today');
       if (key === S.sel) cls.push('sel');
+      if (key < firstKey) cls.push('before');
       let fill = 0;
       if (v && v.ml > 0) {
         cls.push('has');
@@ -262,10 +280,7 @@
     $('#calGrid').innerHTML = html;
 
     // 月のまとめ
-    const nowD = new Date();
-    const isCur = y === nowD.getFullYear() && m === nowD.getMonth();
-    const isFuture = new Date(y, m, 1) > new Date();
-    const elapsed = isFuture ? 0 : isCur ? new Date().getDate() : days;
+    const elapsed = trackedDays(new Date(y, m, 1), new Date(y, m + 1, 1));
     const rest = Math.max(0, elapsed - mDays);
     $('#monthStrip').innerHTML =
       `<div><b>${fmtMl(mMl)}</b><span>今月の総量</span></div>`
@@ -281,8 +296,10 @@
     const title = `${d.getMonth() + 1}月${d.getDate()}日（${WD[d.getDay()]}）`;
     let html = `<h3>${title}</h3>`;
     if (!v) {
-      const past = S.sel <= ymd(new Date());
-      html += `<p class="empty">${past ? '記録はありません。休肝日です' : 'まだ先の日です'}</p>`;
+      const text = S.sel > ymd(new Date()) ? 'まだ先の日です'
+        : S.sel < ymd(startDay()) ? '登録する前の日です（休肝日には数えません）'
+          : '記録はありません。休肝日です';
+      html += `<p class="empty">${text}</p>`;
     } else {
       const pct = Math.round((v.g / GUIDE_G) * 100);
       html += `<div class="day-sum"><span><b>${fmtMl(v.ml)}</b></span><span>純アルコール <b>${fmtG(v.g)}</b></span><span><b>${v.cups}</b>杯</span></div>`;
@@ -468,10 +485,7 @@
     const end = year ? new Date(S.statY + 1, 0, 1) : new Date(S.statY, S.statM + 1, 1);
     $('#statTitle').textContent = year ? `${S.statY}年` : `${S.statY}年${S.statM + 1}月`;
 
-    const n = new Date();
-    const tomorrow = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1);
-    const effEnd = end < tomorrow ? end : tomorrow;
-    const days = Math.max(0, Math.round((effEnd - start) / 864e5));
+    const days = trackedDays(start, end);
 
     const list = S.drinks.filter((r) => r._d >= start && r._d < end);
     let ml = 0, g = 0, cups = 0;

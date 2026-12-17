@@ -358,3 +358,4 @@ h1, h2, h3 { margin: 0; }
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .bars-wide .bar-row { grid-template-columns: 8.6em 1fr 4.6em; }
+.day.before { background: transparent; border-style: dashed; color: var(--muted); }
