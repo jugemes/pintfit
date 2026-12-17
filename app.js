@@ -529,13 +529,30 @@
       + `<label class="field"><span>${multi ? `${si + 1}軒目` : '場所'}</span>`
       + `<input type="text" list="placeList" maxlength="60" data-place value="${esc(sh.place)}" placeholder="${si === 0 ? '店名・自宅など' : '店名'}"></label>`
       + `<label class="field"><span>${multi ? '入った時刻' : '時刻'}</span><input type="time" data-time value="${esc(sh.time)}" required></label>`
-      + '</div>'
+      + '</div><p class="night-hint" hidden></p>'
       + `<div class="field"><span>飲んだお酒と杯数</span>`
       + sh.lines.map((ln, li) => `<div data-li="${li}">${lineHtml(ln, !edit && sh.lines.length > 1)}</div>`).join('')
       + (edit ? '' : `<button type="button" class="btn add-line" data-add>＋ お酒を追加</button>`)
       + '</div></div>').join('');
     calcDrink();
+    nightHints();
   }
+
+  // 0:00〜4:59 を入れたときは、どの日の夜として記録されるかをはっきり見せる
+  function nightHints() {
+    const date = $('#dDate').value;
+    $$('#shopBlocks .hop-block').forEach((block) => {
+      const sh = S.form.shops[Number(block.dataset.si)];
+      const p = block.querySelector('.night-hint');
+      const h = sh && sh.time ? Number(sh.time.split(':')[0]) : 99;
+      if (!date || !(h < DAY_START_H)) { p.hidden = true; return; }
+      const d = parseYmd(date);
+      const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+      p.hidden = false;
+      p.textContent = `${d.getMonth() + 1}/${d.getDate()}の夜の続き（${next.getMonth() + 1}/${next.getDate()} の ${sh.time}）として、カレンダーの ${d.getMonth() + 1}/${d.getDate()} に入ります`;
+    });
+  }
+  $('#dDate').addEventListener('input', () => nightHints());
 
   function calcDrink() {
     let total = 0, g = 0, cups = 0;
@@ -587,7 +604,7 @@
     const { sh, ln } = where(t);
     if (!sh) return;
     if (t.matches('[data-place]')) { sh.place = t.value; return; }
-    if (t.matches('[data-time]')) { sh.time = t.value; return; }
+    if (t.matches('[data-time]')) { sh.time = t.value; nightHints(); return; }
     if (!ln) return;
     if (t.dataset.f === 'ml') ln.ml = t.value === '' ? '' : Number(t.value);
     if (t.dataset.f === 'abv') ln.abv = t.value === '' ? '' : Number(t.value);

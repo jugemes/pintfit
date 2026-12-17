@@ -461,3 +461,4 @@ a.shop-card { text-decoration: none; color: var(--ink); }
 
 .place-time { display: grid; grid-template-columns: 1fr 112px; gap: 8px; }
 .place-time input[type="time"] { padding: 10px 6px; }
+.night-hint { margin: -6px 0 12px; padding: 6px 10px; border-radius: 8px; background: var(--amber-soft); font-size: 13px; font-weight: 700; }
