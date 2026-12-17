@@ -50,6 +50,8 @@
     { label: 'パイント', ml: 568 },
     { label: '大ジョッキ', ml: 600 },
     { label: '大瓶', ml: 633 },
+    { label: 'メガジョッキ', ml: 1000 },
+    { label: 'ウルトラメガジョッキ', ml: 2000 },
   ];
   const SCORE_KEYS = ['taste', 'vibe', 'value'];
   const TIERS = ['S', 'A', 'B', 'C', 'D'];
@@ -660,7 +662,29 @@
     S.drinks.forEach((r) => { if (r.place === name) { days.add(r._day); cups += r.cups; } });
     return { days: days.size, cups };
   }
+  // 「＋ 飲んだ」で入れた場所のうち、まだ評価していないお店（自宅などは除く）
+  const HOME_RE = /^(自宅|家|うち|ウチ|実家|宅飲み|家飲み)$/;
+  function pendingShops() {
+    const rated = new Set(S.shops.map((s) => s.name));
+    const map = new Map();
+    S.drinks.forEach((r) => {
+      if (!r.place || rated.has(r.place) || HOME_RE.test(r.place)) return;
+      let v = map.get(r.place);
+      if (!v) { v = { name: r.place, days: new Set(), cups: 0, last: r._d }; map.set(r.place, v); }
+      v.days.add(r._day); v.cups += r.cups;
+      if (r._d > v.last) v.last = r._d;
+    });
+    return Array.from(map.values()).sort((a, b) => b.last - a.last);
+  }
+
   function renderShops() {
+    const pend = pendingShops();
+    $('#pendingBox').hidden = !pend.length;
+    $('#pendingList').innerHTML = pend.map((p) => `<button type="button" class="card shop-card pending" data-pending="${esc(p.name)}">`
+      + '<span class="badge">？</span>'
+      + `<span class="info"><b>${esc(p.name)}</b><small>来店 ${p.days.size}回・${p.cups}杯・最後 ${p.last.getMonth() + 1}/${p.last.getDate()}</small></span>`
+      + '<span class="rate-btn">評価する</span></button>').join('');
+
     const shops = S.shops.map((s) => ({ ...s, avg: shopAvg(s) })).sort((a, b) => b.avg - a.avg || a.name.localeCompare(b.name, 'ja'));
     $('#tierBoard').innerHTML = TIERS.map((t) => {
       const items = shops.filter((s) => tierOf(s.avg) === t);
@@ -682,9 +706,11 @@
           + (s.comment ? `<small>${esc(s.comment)}</small>` : '')
           + `</span><span class="score"><b>${s.avg.toFixed(1)}</b>平均</span></button>`;
       }).join('')
-      : '<p class="empty card">「＋ お店」から、行ったお店を評価しましょう</p>';
+      : '<p class="empty card">「＋ 飲んだ」で場所に店名を入れると、上の「評価待ち」に出てきます。「＋ お店」からも追加できます</p>';
   }
   $('#tab-shops').addEventListener('click', (ev) => {
+    const pb = ev.target.closest('[data-pending]');
+    if (pb) { openShop(null, pb.dataset.pending); return; }
     const b = ev.target.closest('[data-shop]');
     if (!b) return;
     const s = S.shops.find((x) => x.id === b.dataset.shop);
@@ -709,12 +735,12 @@
     $('#sCalc').textContent = `平均 ${avg.toFixed(1)} → ${tierOf(avg)}ランク`;
   }
 
-  function openShop(s) {
+  function openShop(s, name) {
     S.editShop = s;
     $('#shopMsg').textContent = '';
     $('#shopTitle').textContent = s ? 'お店の評価を直す' : 'お店を評価';
     $('#shopDelete').hidden = !s;
-    $('#sName').value = s ? s.name : '';
+    $('#sName').value = s ? s.name : name || '';
     $('#sArea').value = s ? s.area || '' : '';
     $('#sComment').value = s ? s.comment || '' : '';
     S.scores = s ? { taste: s.score_taste, vibe: s.score_vibe, value: s.score_value } : { taste: 3, vibe: 3, value: 3 };

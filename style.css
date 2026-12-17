@@ -405,3 +405,12 @@ h1, h2, h3 { margin: 0; }
   background: var(--card); color: var(--brick); font-size: 20px; font-weight: 700;
 }
 .btn.add-line { width: 100%; min-height: 44px; box-shadow: none; border-style: dashed; background: transparent; }
+
+/* 評価待ちのお店 */
+#pendingBox { margin-bottom: 18px; }
+.shop-card.pending { border-style: dashed; box-shadow: none; }
+.shop-card.pending .badge { background: #fff; color: var(--muted); }
+.rate-btn {
+  flex: none; padding: 8px 12px; border: 2px solid var(--ink); border-radius: 999px;
+  background: var(--amber); font-weight: 800; font-size: 14px;
+}

@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.json?v=1">
 <link rel="icon" type="image/png" href="icons/icon-192.png?v=1">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=1">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 
@@ -73,6 +73,11 @@
 
     <!-- お店 -->
     <section id="tab-shops" class="tab" hidden>
+      <div id="pendingBox" hidden>
+        <h2 class="sec-title">評価待ちのお店</h2>
+        <p class="hint">「＋ 飲んだ」で入れたお店です。タップして★をつけるとティア表に並びます</p>
+        <div id="pendingList"></div>
+      </div>
       <h2 class="sec-title">お店ティア表</h2>
       <p class="hint">味・雰囲気・コスパの平均でランクが決まります</p>
       <div id="tierBoard" class="tiers"></div>
@@ -140,6 +145,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=1"></script>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>
