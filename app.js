@@ -24,9 +24,11 @@
   const MAX_HOPS = 6;
   const placesOf = (r) => (r.place ? [r.place] : []);
   const GUIDE_G = 20; // 1日あたりの純アルコール目安（厚生労働省「節度ある適度な飲酒」）
-  // WINライン：1日に飲んだお酒の量（ノンアルは除く）が 3L に届いたら WIN（負けはなし）
+  // WINライン：1日のアルコール量が「ビール(5%) 3L」と同じ量に届いたら WIN（負けはなし）
   const LINE_L = 3;
-  const LINE_ML = LINE_L * 1000;
+  const LINE_G = LINE_L * 1000 * 0.05 * 0.8; // = 純アルコール 120g
+  const reachedLine = (g) => g >= LINE_G - 1e-6; // ちょうどビール3Lでも WIN になるように
+  const beerMl = (g) => Math.round(g / (0.05 * 0.8)); // 純アルコール g → ビール(5%)に直した量 ml
 
   const KINDS = [
     { name: 'ビール', abv: 5, ml: 350 },
@@ -330,7 +332,7 @@
       if (v && v.ml > 0) {
         cls.push('has');
         if (v.g >= GUIDE_G * 2) cls.push('heavy');
-        if (v.aml >= LINE_ML) cls.push('win');
+        if (reachedLine(v.g)) cls.push('win');
         fill = Math.max(14, Math.min(88, (v.g / (GUIDE_G * 2)) * 88));
         mMl += v.ml; mG += v.g;
         if (v.g > 0) mDays++;
@@ -369,11 +371,11 @@
         + (dayPlaces.size ? `<span><b>${dayPlaces.size}</b>軒</span>` : '') + '</div>';
       html += `<div class="meter"><div class="meter-bar"><i class="${pct > 100 ? 'over' : ''}" style="width:${Math.min(100, pct)}%"></i></div>`
         + `<p>1日の目安（純アルコール${GUIDE_G}g）の ${pct}%</p></div>`;
-      const won = v.aml >= LINE_ML;
-      const lp = Math.min(100, (v.aml / LINE_ML) * 100);
+      const won = reachedLine(v.g);
+      const lp = Math.min(100, (v.g / LINE_G) * 100);
       html += `<div class="line-box${won ? ' won' : ''}">${won ? '<span class="line-mark">WIN</span>' : ''}`
         + `<div class="line-body"><div class="meter-bar"><i style="width:${lp}%"></i></div>`
-        + `<p>飲んだ量 ${fmtMl(v.aml)} ／ WINライン ${LINE_L}L</p></div></div>`;
+        + `<p>ビール換算 <b>${fmtMl(beerMl(v.g))}</b>（実際に飲んだ量 ${fmtMl(v.ml)}）／ WINライン ビール${LINE_L}L</p></div></div>`;
       const items = v.items.slice().sort((a, b) => a._d - b._d);
       html += items.map((r) => `<button type="button" class="entry" data-drink="${esc(r.id)}">`
         + `<span class="entry-time">${hm(r._d)}</span>`
@@ -653,7 +655,7 @@
     const dDays = daySet.size;
     const rest = Math.max(0, days - dDays);
     let wins = 0;
-    byDayMap(list).forEach((v) => { if (v.aml >= LINE_ML) wins++; });
+    byDayMap(list).forEach((v) => { if (reachedLine(v.g)) wins++; });
 
     if (!list.length) {
       $('#statBody').innerHTML = `<p class="empty card">この期間の記録はまだありません</p>`;
@@ -668,7 +670,7 @@
       + `<div class="card stat"><span>飲んだ日</span><b>${dDays}日</b><small>${days}日のうち</small></div>`
       + `<div class="card stat"><span>休肝日</span><b>${rest}日</b><small>${days ? Math.round((rest / days) * 100) : 0}%</small></div>`
       + `<div class="card stat stat-wide"><span>WIN</span><b>${wins}回</b>`
-      + `<small>1日に飲んだ量が${LINE_L}Lに届いた日（ノンアルは除く）</small></div>`
+      + `<small>1日のアルコール量がビール${LINE_L}L分（純アルコール${LINE_G}g）に届いた日</small></div>`
       + '</div>';
 
     if (year) {
