@@ -132,6 +132,7 @@
     user: null,
     drinks: [],
     shops: [],
+    conditions: new Map(), // 飲んだ日 → 翌日の二日酔い（0〜3）
     tab: 'cal',
     calY: now0.getFullYear(), calM: now0.getMonth(),
     sel: dayKeyOf(now0),
@@ -238,7 +239,7 @@
   async function setUser(user) {
     if (!user) {
       S.user = null;
-      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false;
+      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false; S.conditions = new Map();
       $('#authPw').value = '';
       closeSheets();
       showView('#authView');
@@ -330,6 +331,10 @@
   async function loadExtras() {
     try { S.reviews = await fetchAll('shop_reviews', 'created_at'); } catch (_) { S.reviews = []; }
     try {
+      const c = await fetchAll('day_conditions', 'day');
+      S.conditions = new Map(c.map((x) => [x.day, Number(x.hangover)]));
+    } catch (_) { S.conditions = new Map(); }
+    try {
       const { data, error } = await sb.from('profiles').select('*').maybeSingle();
       S.profile = error ? null : data;
     } catch (_) { S.profile = null; }
@@ -393,6 +398,7 @@
   function renderAll() {
     if (!S.user) return;
     if (S.tab === 'cal') renderCal();
+    else if (S.tab === 'health') renderHealth();
     else if (S.tab === 'stats') renderStats();
     else renderShops();
   }
@@ -479,6 +485,7 @@
       html += `<div class="line-box${won ? ' won' : ''}">${won ? '<span class="line-mark">WIN</span>' : ''}`
         + `<div class="line-body"><div class="meter-bar"><i style="width:${lp}%"></i></div>`
         + `<p>ビール換算 <b>${fmtMl(beerMl(v.g))}</b>（実際に飲んだ量 ${fmtMl(v.ml)}）／ WINライン ビール${LINE_L}L</p></div></div>`;
+      if (v.g > 0 && S.sel < todayKey()) html += `<div class="cond-box"><p>翌日の二日酔い</p>${condChips(S.sel)}</div>`;
       const items = v.items.slice().sort(byTime);
       html += items.map((r) => `<button type="button" class="entry" data-drink="${esc(r.id)}">`
         + `<span class="entry-time">${timeLabel(r._d)}</span>`
@@ -788,6 +795,225 @@
     if (error) { $('#drinkMsg').textContent = msg(error); return; }
     S.drinks = S.drinks.filter((x) => x.id !== r.id);
     closeSheets(); renderAll(); toast('削除しました');
+  });
+
+
+  // ---------- 健康 ----------
+  // 数字は 厚生労働省「健康に配慮した飲酒に関するガイドライン」（2024年）をもとにした目安
+  const RISK_G = { male: 40, female: 20 }; // 1日あたり、生活習慣病のリスクが高まる量
+  const BINGE_G = 60; // 1回の飲酒で 60g 以上は「一時多量飲酒」
+  const DEFAULT_WEEK_G = GUIDE_G * 7; // 週の上限の初期値（1日20g × 7日）
+  const DEFAULT_FREE_DAYS = 2;
+  const HANG = ['なし', '軽い', 'つらい', 'ひどい'];
+  const prof = () => S.profile || {};
+  const riskG = () => RISK_G[prof().sex] || RISK_G.female;
+  const weekGoal = () => (prof().goal_week_g != null ? Number(prof().goal_week_g) : DEFAULT_WEEK_G);
+  const freeGoal = () => (prof().goal_free_days != null ? Number(prof().goal_free_days) : DEFAULT_FREE_DAYS);
+  const addDays = (key, n) => { const d = parseYmd(key); return ymd(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
+  const mondayOf = (key) => addDays(key, -((parseYmd(key).getDay() + 6) % 7));
+  const mdk = (key) => { const d = parseYmd(key); return `${d.getMonth() + 1}/${d.getDate()}`; };
+  const wdk = (key) => WD[parseYmd(key).getDay()];
+
+  // 期間（両端を含む）のうち、記録を始めた日から今日までを数える
+  function rangeStats(map, from, to) {
+    const first = ymd(startDay());
+    const today = todayKey();
+    const end = to > today ? today : to;
+    const o = { days: 0, g: 0, drinkDays: 0, freeDays: 0, binge: 0 };
+    for (let k = from < first ? first : from; k <= end; k = addDays(k, 1)) {
+      o.days++;
+      const v = map.get(k);
+      if (v && v.g > 0) { o.g += v.g; o.drinkDays++; if (v.g >= BINGE_G) o.binge++; } else o.freeDays++;
+    }
+    return o;
+  }
+
+  // 体からアルコールが抜ける目安（1時間に 体重1kgあたり 約0.1g 分解するとして計算）
+  function clearTime(v) {
+    const w = Number(prof().weight_kg);
+    if (!w || !v || !v.items.length) return null;
+    const rate = w * 0.1;
+    const items = v.items.slice().sort(byTime);
+    let level = 0;
+    let t = items[0]._d.getTime();
+    for (const r of items) {
+      level = Math.max(0, level - (rate * (r._d.getTime() - t)) / 3600e3) + alc(r);
+      t = r._d.getTime();
+    }
+    return new Date(t + (level / rate) * 3600e3);
+  }
+
+  function condChips(day) {
+    const cur = S.conditions.get(day);
+    return '<div class="chips cond-chips">' + HANG.map((l, i) => `<button type="button" class="chip${cur === i ? ' on' : ''}" data-cond="${day}" data-lv="${i}">${l}</button>`).join('') + '</div>';
+  }
+  document.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('[data-cond]');
+    if (!b || !S.user) return;
+    const day = b.dataset.cond;
+    const lv = Number(b.dataset.lv);
+    const had = S.conditions.has(day);
+    const prev = S.conditions.get(day);
+    S.conditions.set(day, lv);
+    renderAll();
+    const { error } = await sb.from('day_conditions')
+      .upsert({ user_id: S.user.id, day, hangover: lv, updated_at: new Date().toISOString() }, { onConflict: 'user_id,day' });
+    if (error) {
+      if (had) S.conditions.set(day, prev); else S.conditions.delete(day);
+      renderAll();
+      toast(msg(error));
+      return;
+    }
+    toast(`${mdk(day)}の翌日は「二日酔い ${HANG[lv]}」で記録しました`);
+  });
+
+  function renderHealth() {
+    const map = byDayMap(S.drinks);
+    const today = todayKey();
+    const p = prof();
+    let html = '';
+
+    // 飲んだ次の日の体調をたずねる（3日以内で、まだ入れていない日）
+    const drankDays = Array.from(map.keys()).filter((k) => k <= today && map.get(k).g > 0).sort();
+    const ask = drankDays.filter((k) => k < today && k >= addDays(today, -3) && !S.conditions.has(k)).pop();
+    if (ask) {
+      html += `<div class="card health-card ask-card"><p class="ask-q">${mdk(ask)}（${wdk(ask)}）に ${fmtG(map.get(ask).g)} 飲んだ翌日、二日酔いは？</p>${condChips(ask)}</div>`;
+    }
+
+    // 体からアルコールが抜ける目安
+    const lastDay = drankDays[drankDays.length - 1];
+    if (lastDay && lastDay >= addDays(today, -1)) {
+      const v = map.get(lastDay);
+      if (!p.weight_kg) {
+        html += '<div class="card health-card"><p class="h-title">アルコールが抜ける目安</p>'
+          + '<p class="h-note">「目標と体のこと」で体重を入れると、体からアルコールが抜けるまでの目安の時刻がわかります。</p></div>';
+      } else {
+        const end = clearTime(v);
+        if (end && end > new Date()) {
+          const ed = ymd(end) === ymd(new Date()) ? '今日' : `${end.getMonth() + 1}/${end.getDate()}`;
+          html += '<div class="card health-card"><p class="h-title">アルコールが抜ける目安</p>'
+            + `<div class="h-row"><b>${ed} ${hm(end)}</b><small>ごろまで残っている目安</small></div>`
+            + `<p class="h-note">${mdk(lastDay)}の夜の ${fmtG(v.g)}・体重 ${Number(p.weight_kg)}kg で計算しています。体質や体調で大きく変わります。<b>車の運転などの判断には使わないでください。</b></p></div>`;
+        }
+      }
+    }
+
+    // 今週
+    const ws = mondayOf(today);
+    const w = rangeStats(map, ws, addDays(ws, 6));
+    const goal = weekGoal();
+    const fg = freeGoal();
+    const first = ymd(startDay());
+    const left = goal - w.g;
+    html += `<h2 class="sec-title">今週（${mdk(ws)}〜${mdk(addDays(ws, 6))}）</h2><div class="card health-card">`
+      + `<div class="h-row"><span>純アルコール</span><b>${fmtG(w.g)}</b><small>／ 上限 ${goal}g</small></div>`
+      + `<div class="meter-bar"><i class="${w.g > goal ? 'over' : ''}" style="width:${goal ? Math.min(100, (w.g / goal) * 100) : 100}%"></i></div>`
+      + `<p class="h-note">${left >= 0 ? `あと ${fmtG(left)}（ビール中ジョッキ 約${Math.floor(left / 14)}杯）` : `上限を ${fmtG(-left)} こえています`}</p>`
+      + `<div class="h-row"><span>休肝日</span><b>${w.freeDays}日</b><small>／ 目標 週${fg}日${w.freeDays >= fg ? '　達成！' : ''}</small></div>`
+      + '<div class="week-dots">' + Array.from({ length: 7 }, (_, i) => {
+        const k = addDays(ws, i);
+        const v = map.get(k);
+        const st = k > today ? 'future' : k < first ? 'none' : v && v.g > 0 ? 'drank' : 'free';
+        return `<span class="${st}">${wdk(k)}<i>${st === 'free' ? '休' : st === 'drank' ? Math.round(v.g) : ''}</i></span>`;
+      }).join('') + '</div>'
+      + '<p class="h-note small">丸の中の数字は、その日の純アルコール（g）です</p></div>';
+
+    // リスクの目安（直近4週間）
+    const r4 = rangeStats(map, addDays(today, -27), today);
+    const avg = r4.days ? r4.g / r4.days : 0;
+    const rg = riskG();
+    const lv = avg >= rg ? 'high' : avg >= GUIDE_G ? 'mid' : 'low';
+    const lvText = {
+      high: `生活習慣病のリスクが高まる量です（1日平均 ${rg}g 以上）`,
+      mid: `「節度ある適度な飲酒」の目安（1日20g）をこえています`,
+      low: '「節度ある適度な飲酒」の目安（1日20g）以内です',
+    }[lv];
+    html += '<h2 class="sec-title">リスクの目安（直近4週間）</h2><div class="card health-card">'
+      + `<p class="risk ${lv}">${lvText}</p>`
+      + `<div class="h-row"><span>1日平均</span><b>${fmtG(avg)}</b><small>純アルコール</small></div>`
+      + `<div class="h-row"><span>60g以上の日</span><b>${r4.binge}日</b><small>1回の飲酒で60g以上は、控えるよう勧められています</small></div>`
+      + `<div class="h-row"><span>休肝日</span><b>週${r4.days ? Math.round((r4.freeDays / r4.days) * 7 * 10) / 10 : 0}日</b><small>平均</small></div>`
+      + (r4.days < 7 ? '<p class="h-note">記録を始めてまだ日が浅いので、参考の値です。</p>' : '')
+      + (p.sex ? '' : '<p class="h-note">性別を入れると、より合った目安になります（今は女性の基準 1日20g で判定しています）。</p>')
+      + '<p class="src">出典：厚生労働省「健康に配慮した飲酒に関するガイドライン」（2024年）。生活習慣病のリスクが高まる量は、1日あたり純アルコール 男性40g以上・女性20g以上。</p></div>';
+
+    // 二日酔いの傾向
+    const logs = Array.from(S.conditions, ([k, hv]) => ({ k, hv, v: map.get(k) })).filter((x) => x.v && x.v.g > 0);
+    html += '<h2 class="sec-title">二日酔いの傾向</h2><div class="card health-card">';
+    if (!logs.length) {
+      html += '<p class="h-note">飲んだ次の日に、ここかカレンダーの日付から「翌日の二日酔い」を記録すると、どれくらい飲むと二日酔いになりやすいかが見えてきます。</p>';
+    } else {
+      const yes = logs.filter((x) => x.hv >= 1);
+      const no = logs.filter((x) => x.hv === 0);
+      const avgOf = (a) => a.reduce((t, x) => t + x.v.g, 0) / a.length;
+      html += `<div class="h-row"><span>記録した日</span><b>${logs.length}日</b><small>うち二日酔いあり ${yes.length}日</small></div>`;
+      if (yes.length) html += `<div class="h-row"><span>二日酔いあり</span><b>${fmtG(avgOf(yes))}</b><small>の日の平均</small></div>`;
+      if (no.length) html += `<div class="h-row"><span>二日酔いなし</span><b>${fmtG(avgOf(no))}</b><small>の日の平均</small></div>`;
+      if (yes.length) {
+        const min = Math.min(...yes.map((x) => x.v.g));
+        html += `<p class="h-note">二日酔いになった日でいちばん少なかったのは <b>${fmtG(min)}</b>（ビール中ジョッキ 約${Math.round(min / 14 * 10) / 10}杯）。このあたりが、あなたの目安かもしれません。</p>`;
+      }
+    }
+    html += '</div>';
+
+    // 週ごとの推移
+    const weeks = [];
+    for (let i = 7; i >= 0; i--) {
+      const k = addDays(ws, -7 * i);
+      weeks.push({ label: `${mdk(k)}〜`, v: rangeStats(map, k, addDays(k, 6)).g });
+    }
+    html += `<h2 class="sec-title">週ごとの純アルコール</h2><div class="bars card">${barRows(weeks, fmtG)}`
+      + `<p class="h-note small">上限の目標は 週${goal}g です</p></div>`;
+
+    // 目標と体のこと
+    const sexLabel = { male: '男性', female: '女性' }[p.sex] || '答えない';
+    html += '<h2 class="sec-title">目標と体のこと</h2><div class="card health-card">'
+      + `<p class="h-note">性別：${sexLabel}　体重：${p.weight_kg ? Number(p.weight_kg) + 'kg' : '未設定'}<br>週の上限：${goal}g　休肝日：週${fg}日${p.goal_week_g == null ? '（目安の値）' : ''}</p>`
+      + '<button type="button" class="btn wide" id="healthEdit">変更する</button></div>';
+
+    $('#healthBody').innerHTML = html;
+  }
+  $('#healthBody').addEventListener('click', (ev) => {
+    if (ev.target.closest('#healthEdit')) openHealth();
+  });
+  function openHealth() {
+    const p = prof();
+    $('#hSex').value = p.sex || '';
+    $('#hWeight').value = p.weight_kg != null ? Number(p.weight_kg) : '';
+    $('#hGoal').value = weekGoal();
+    $('#hFree').value = String(freeGoal());
+    $('#healthMsg').textContent = '';
+    showSheet('#healthSheet');
+  }
+  $('#healthForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const m = $('#healthMsg');
+    m.textContent = '';
+    const wt = $('#hWeight').value.trim();
+    const weight = wt === '' ? null : Math.round(Number(wt) * 10) / 10;
+    if (weight !== null && !(weight >= 20 && weight <= 300)) { m.textContent = '体重は20〜300kgで入れてください'; return; }
+    const goal = Math.round(Number($('#hGoal').value));
+    if ($('#hGoal').value.trim() === '' || !(goal >= 0 && goal <= 2000)) { m.textContent = '週の上限は0〜2000gで入れてください'; return; }
+    const btn = $('#healthSave');
+    btn.disabled = true;
+    try {
+      const { data, error } = await sb.from('profiles').upsert({
+        user_id: S.user.id,
+        sex: $('#hSex').value || null,
+        weight_kg: weight,
+        goal_week_g: goal,
+        goal_free_days: Number($('#hFree').value),
+      }).select().single();
+      if (error) throw error;
+      S.profile = data;
+      closeSheets();
+      renderAll();
+      toast('目標と体のことを保存しました');
+    } catch (e) {
+      m.textContent = msg(e);
+    } finally {
+      btn.disabled = false;
+    }
   });
 
   // ---------- 集計 ----------
@@ -1309,7 +1535,7 @@
   // ---------- 友達に紹介 ----------
   const APP_URL = `${location.origin}${location.pathname}`;
   function inviteText() {
-    let t = `飲んだ量・時間・お店を記録できる「Pintfit」っていうアプリ使ってるよ。飲みカレンダーとお店のティア表が作れる🍺\n${APP_URL}`;
+    let t = `飲んだ量・時間・お店を記録して、休肝日や飲みすぎのリスク、二日酔いの傾向までわかる「Pintfit」っていうアプリ使ってるよ。お店のティア表も作れる🍺\n${APP_URL}`;
     if (S.profile && S.profile.tier_public && $('#inviteTier').checked) t += `\n\nわたしのお店ティア表はこちら\n${publicUrl()}`;
     return t;
   }

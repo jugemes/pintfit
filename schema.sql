@@ -257,3 +257,35 @@ end;
 $$;
 revoke all on function public.admin_hide_tier(uuid, boolean) from public, anon;
 grant execute on function public.admin_hide_tier(uuid, boolean) to authenticated;
+
+-- =========================================================
+-- 追加（4回目）：健康（体のこと・目標・翌日の体調）
+-- ここから下も、何度実行してもエラーになりません
+-- =========================================================
+
+-- 体のことと目標（本人だけが読み書きできる。公開ティア表や管理者メニューには出ない）
+alter table public.profiles add column if not exists sex text check (sex in ('male', 'female', 'other'));
+alter table public.profiles add column if not exists weight_kg numeric(4,1) check (weight_kg between 20 and 300);
+alter table public.profiles add column if not exists goal_week_g smallint check (goal_week_g between 0 and 2000);
+alter table public.profiles add column if not exists goal_free_days smallint check (goal_free_days between 0 and 7);
+
+-- 飲んだ翌日の体調（二日酔い 0:なし 1:軽い 2:つらい 3:ひどい）
+create table if not exists public.day_conditions (
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  day         date not null,
+  hangover    smallint not null check (hangover between 0 and 3),
+  updated_at  timestamptz not null default now(),
+  primary key (user_id, day)
+);
+alter table public.day_conditions enable row level security;
+drop policy if exists "conditions_select_own" on public.day_conditions;
+drop policy if exists "conditions_insert_own" on public.day_conditions;
+drop policy if exists "conditions_update_own" on public.day_conditions;
+drop policy if exists "conditions_delete_own" on public.day_conditions;
+drop policy if exists "conditions_mfa" on public.day_conditions;
+create policy "conditions_select_own" on public.day_conditions for select to authenticated using ((select auth.uid()) = user_id);
+create policy "conditions_insert_own" on public.day_conditions for insert to authenticated with check ((select auth.uid()) = user_id);
+create policy "conditions_update_own" on public.day_conditions for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+create policy "conditions_delete_own" on public.day_conditions for delete to authenticated using ((select auth.uid()) = user_id);
+create policy "conditions_mfa" on public.day_conditions as restrictive for all to authenticated using (public.mfa_ok()) with check (public.mfa_ok());
+grant select, insert, update, delete on public.day_conditions to authenticated;

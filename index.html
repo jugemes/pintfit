@@ -9,20 +9,20 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Pintfit">
 <title>Pintfit</title>
-<meta name="description" content="飲んだ量・時間・お店をサクッと記録。飲みカレンダーとお店のティア表で、自分の飲みっぷりを振り返るアプリです。">
+<meta name="description" content="飲んだ量・時間・お店をサクッと記録。休肝日や飲みすぎのリスク、二日酔いの傾向までわかる、飲酒と健康の記録アプリです。">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Pintfit">
-<meta property="og:title" content="Pintfit｜飲みの記録とお店ティア表">
-<meta property="og:description" content="飲んだ量・時間・お店をサクッと記録。飲みカレンダーとお店のティア表で、自分の飲みっぷりを振り返るアプリです。">
+<meta property="og:title" content="Pintfit｜飲酒と健康の記録アプリ">
+<meta property="og:description" content="飲んだ量・時間・お店をサクッと記録。休肝日や飲みすぎのリスク、二日酔いの傾向までわかる、飲酒と健康の記録アプリです。">
 <meta property="og:url" content="https://jugemes.github.io/pintfit/">
-<meta property="og:image" content="https://jugemes.github.io/pintfit/icons/og.png">
+<meta property="og:image" content="https://jugemes.github.io/pintfit/icons/og.png?v=2">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="manifest.json?v=1">
 <link rel="icon" type="image/png" href="icons/icon-192.png?v=1">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=1">
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
 
@@ -31,7 +31,7 @@
   <div class="auth-card">
     <img src="icons/icon-192.png?v=1" alt="" class="auth-logo" width="72" height="72">
     <h1 class="brand">Pintfit</h1>
-    <p class="auth-lead">飲んだ一杯と、行ったお店の記録帳</p>
+    <p class="auth-lead">飲んだ一杯から、体のことまで。飲酒と健康の記録帳</p>
     <div class="seg" role="tablist">
       <button type="button" class="seg-btn on" data-auth="login">ログイン</button>
       <button type="button" class="seg-btn" data-auth="signup">新規登録</button>
@@ -99,6 +99,11 @@
       <div id="dayPanel" class="card day-panel"></div>
     </section>
 
+    <!-- 健康 -->
+    <section id="tab-health" class="tab" hidden>
+      <div id="healthBody"></div>
+    </section>
+
     <!-- 集計 -->
     <section id="tab-stats" class="tab" hidden>
       <div class="seg">
@@ -137,6 +142,7 @@
 
   <nav class="tabbar">
     <button type="button" class="tab-btn on" data-tab="cal">カレンダー</button>
+    <button type="button" class="tab-btn" data-tab="health">健康</button>
     <button type="button" class="tab-btn" data-tab="stats">集計</button>
     <button type="button" class="tab-btn" data-tab="shops">お店</button>
   </nav>
@@ -260,6 +266,27 @@
   </div>
 </div>
 
+<!-- 目標と体のこと -->
+<div id="healthSheet" class="sheet-wrap" hidden>
+  <div class="sheet">
+    <div class="sheet-head">
+      <h3>目標と体のこと</h3>
+      <button type="button" class="link-btn" data-close>閉じる</button>
+    </div>
+    <form id="healthForm" novalidate>
+      <p class="hint">リスクの目安と、アルコールが抜ける時刻の計算に使います。あなただけが見られます（公開ティア表や管理者メニューには出ません）。</p>
+      <label class="field"><span>性別（リスクの目安が変わります）</span>
+        <select id="hSex"><option value="">答えない</option><option value="male">男性</option><option value="female">女性</option></select></label>
+      <label class="field"><span>体重（kg）</span><input type="number" id="hWeight" min="20" max="300" step="0.1" inputmode="decimal" placeholder="例：65"></label>
+      <label class="field"><span>1週間の純アルコールの上限（g）</span><input type="number" id="hGoal" min="0" max="2000" step="1" inputmode="numeric"></label>
+      <p class="hint">目安：1日20g × 7日 ＝ 140g（ビール中ジョッキ 約10杯）</p>
+      <label class="field"><span>1週間の休肝日の目標</span><select id="hFree"><option value="0">0日</option><option value="1">1日</option><option value="2">2日</option><option value="3">3日</option><option value="4">4日</option><option value="5">5日</option><option value="6">6日</option><option value="7">7日</option></select></label>
+      <p id="healthMsg" class="msg" role="alert"></p>
+      <button type="submit" class="btn primary wide" id="healthSave">保存する</button>
+    </form>
+  </div>
+</div>
+
 <!-- 管理者メニュー（管理者にだけ表示） -->
 <div id="adminSheet" class="sheet-wrap" hidden>
   <div class="sheet">
@@ -283,6 +310,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=1"></script>
-<script src="app.js?v=25"></script>
+<script src="app.js?v=26"></script>
 </body>
 </html>

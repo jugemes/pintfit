@@ -475,3 +475,28 @@ a.shop-card { text-decoration: none; color: var(--ink); }
 .admin-actions .link-as-btn { margin-bottom: 0; }
 .admin-actions [data-hide-name] { grid-column: 1 / -1; }
 .msg.warn { background: var(--amber-soft); padding: 8px 10px; border-radius: 8px; color: var(--ink); }
+
+/* ---------- 健康 ---------- */
+.health-card { padding: 14px; margin-bottom: 18px; }
+.h-title { font-weight: 700; margin: 0 0 4px; }
+.h-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 4px 0 6px; }
+.h-row span { font-weight: 700; font-size: 14px; color: var(--muted); min-width: 6.5em; }
+.h-row b { font-size: 24px; font-variant-numeric: tabular-nums; }
+.h-row small { color: var(--muted); font-size: 12px; }
+.h-note { font-size: 13px; margin: 6px 0 10px; line-height: 1.6; }
+.h-note.small { font-size: 11px; color: var(--muted); margin-bottom: 0; }
+.week-dots { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 8px; text-align: center; font-size: 12px; font-weight: 700; }
+.week-dots i { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; margin: 4px auto 0; border-radius: 50%; border: 2px solid var(--ink); background: #fff; font-style: normal; font-size: 12px; }
+.week-dots .drank i { background: var(--amber); }
+.week-dots .free i { background: var(--foam); }
+.week-dots .future i, .week-dots .none i { border-style: dashed; border-color: var(--line); }
+.risk { padding: 10px 12px; border-radius: 10px; border: 2px solid var(--ink); font-weight: 700; margin: 0 0 10px; }
+.risk.low { background: #e2efd2; }
+.risk.mid { background: var(--amber-soft); }
+.risk.high { background: #f2c3b3; }
+.src { font-size: 11px; color: var(--muted); margin: 8px 0 0; line-height: 1.5; }
+.ask-card { border-style: dashed; }
+.ask-q { font-weight: 700; margin: 0 0 10px; }
+.cond-box { margin: 12px 0 4px; }
+.cond-box p { font-size: 13px; font-weight: 700; margin: 0 0 6px; }
+.cond-chips .chip { min-height: 42px; flex: 1; }
