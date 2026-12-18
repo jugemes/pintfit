@@ -47,7 +47,7 @@
     <div id="passkeyLoginBox" class="passkey-login" hidden>
       <span class="or">または</span>
       <button type="button" class="btn wide" id="passkeyLogin">パスキーでログイン</button>
-      <p class="hint">顔・指紋・端末のロック解除でログインできます。先にパスワードでログインして「設定」から登録してください</p>
+      <p class="hint">顔や指紋でログイン。登録は「設定」から</p>
     </div>
   </div>
 </section>
@@ -122,17 +122,16 @@
     <section id="tab-shops" class="tab" hidden>
       <div id="pendingBox" hidden>
         <h2 class="sec-title">評価待ちのお店</h2>
-        <p class="hint">「＋ 飲んだ」で入れたお店です。タップして★をつけるとティア表に並びます</p>
+        <p class="hint">行ったけど、まだ★をつけていないお店</p>
         <div id="pendingList"></div>
       </div>
       <h2 class="sec-title">お店ティア表</h2>
-      <p class="hint">味・雰囲気・コスパの平均でランクが決まります。お店をタップすると、いつでも評価を変えられます</p>
+      <p class="hint">味・雰囲気・コスパの平均でランク付け</p>
       <div id="tierBoard" class="tiers"></div>
       <h2 class="sec-title">お店の一覧</h2>
       <div id="shopList"></div>
       <div id="publicTiersBox" hidden>
         <h2 class="sec-title">みんなのティア表</h2>
-        <p class="hint">公開されているティア表です。自分のティア表は「設定」から公開できます</p>
         <div id="publicTiersList"></div>
       </div>
     </section>
@@ -155,7 +154,7 @@
       <h3 id="drinkTitle">飲んだお酒を記録</h3>
       <button type="button" class="link-btn" data-close>閉じる</button>
     </div>
-    <label class="field"><span>日付（夜中まで飲んだ分は 24時・25時…と入れられます）</span><input type="date" id="dDate" required></label>
+    <label class="field"><span>日付</span><input type="date" id="dDate" required></label>
     <div class="field" id="hopField"><span>何軒行った？</span><div class="chips" id="hopChips"></div></div>
     <div id="shopBlocks"></div>
     <datalist id="placeList"></datalist>
@@ -203,7 +202,7 @@
 
     <section class="set-sec">
       <h4>友達に紹介する</h4>
-      <p class="hint">Pintfit のURLと紹介文を送れます。送られた人は、自分で登録して使い始められます（あなたの記録は見えません）。</p>
+      <p class="hint">あなたの記録は相手には見えません</p>
       <label class="switch" id="inviteTierBox" hidden><input type="checkbox" id="inviteTier" checked><span>公開中の自分のティア表も添える</span></label>
       <button type="button" class="btn primary wide" id="inviteShare">友達に紹介する</button>
       <div class="row2">
@@ -214,10 +213,10 @@
 
     <section class="set-sec">
       <h4>ヘルスケア連携（iPhone）</h4>
-      <p class="hint">飲んだ量を、iPhone の「ヘルスケア」アプリの「アルコール飲料」に記録できます。iPhone に入っている「ショートカット」アプリを使います（最初に1回だけ準備が要ります）。</p>
+      <p class="hint">飲んだ量を iPhone の「ヘルスケア」に記録します。「ショートカット」アプリを使います</p>
       <label class="switch"><input type="checkbox" id="hkToggle"><span>ヘルスケアに送るボタンを出す</span></label>
       <details class="howto" id="hkHowto">
-        <summary>ショートカットの作り方（最初に1回だけ）</summary>
+        <summary>ショートカットの作り方</summary>
         <ol class="steps">
           <li>「ショートカット」アプリを開き、右上の「＋」を押す</li>
           <li>いちばん上の名前を <b>Pintfit記録</b> にする（この名前で呼び出します）</li>
@@ -227,14 +226,14 @@
           <li>右上の「完了」で保存</li>
           <li>Pintfit で「ヘルスケアに送る」を押す。初回だけ、ヘルスケアへの書き込みを「許可」する</li>
         </ol>
-        <p class="hint">送る量は、日本の基準「1ドリンク＝純アルコール10g」で数えます（ビール中ジョッキ1杯 ≒ 1.4ドリンク）。</p>
+        <p class="hint">1ドリンク＝純アルコール10g。ビール中ジョッキ1杯で約1.4ドリンク</p>
       </details>
-      <p class="hint" id="hkNotIos" hidden>この端末は iPhone ではないため使えません。Android（ヘルスコネクト）は今後の対応です。</p>
+      <p class="hint" id="hkNotIos" hidden>iPhone のみ対応です</p>
     </section>
 
     <section class="set-sec">
       <h4>ティア表の公開</h4>
-      <p class="hint">公開すると、URLを知っている人と「みんなのティア表」で、あなたのお店ティア表（店名・エリア・点数）が見られます。飲んだ量やひとことは公開されません。</p>
+      <p class="hint">公開されるのは店名・エリア・点数だけ。飲んだ量やひとことは出ません</p>
       <label class="field"><span>表示名</span><input type="text" id="pubName" maxlength="30" placeholder="名無しの酒呑み"></label>
       <label class="switch"><input type="checkbox" id="pubToggle"><span>ティア表を公開する</span></label>
       <div id="pubLinkBox" hidden>
@@ -252,11 +251,11 @@
       <h4>二段階認証</h4>
       <p class="hint" id="mfaStatus">確認しています…</p>
       <div id="mfaEnrollBox" hidden>
-        <p class="hint">1. 認証アプリ（Google Authenticator、Microsoft Authenticator、iPhone の「パスワード」など）で、下の QR コードを読み取るか、「認証アプリで開く」を押すか、キーを入力してください。</p>
+        <p class="hint">1. 認証アプリで下の QR コードを読み取る</p>
         <div class="qr"><img id="mfaQr" alt="二段階認証の QR コード" width="180" height="180"></div>
         <a class="btn wide link-as-btn" id="mfaUri">認証アプリで開く</a>
         <label class="field"><span>キー（手で入力するとき）</span><input type="text" id="mfaSecret" readonly></label>
-        <p class="hint">2. 認証アプリに出た6桁のコードを入れて「確認して有効にする」を押してください。</p>
+        <p class="hint">2. 表示された6桁のコードを入れる</p>
         <label class="field"><span>確認コード</span><input type="text" id="mfaEnrollCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"></label>
       </div>
       <p id="mfaSetMsg" class="msg" role="alert"></p>
@@ -266,7 +265,7 @@
     <section class="set-sec">
       <h4>パスキー</h4>
       <div id="passkeyBox" hidden>
-        <p class="hint">この端末の顔認証・指紋・画面ロックでログインできるようにします。スマホとPCで使うときは、それぞれで登録してください。</p>
+        <p class="hint">この端末の顔認証・指紋でログインできるようにします</p>
         <div id="passkeyList"></div>
         <p id="passkeyMsg" class="msg" role="alert"></p>
         <button type="button" class="btn primary wide" id="passkeyAdd">この端末でパスキーを登録</button>
@@ -276,7 +275,7 @@
 
     <section class="set-sec" id="adminSec" hidden>
       <h4>管理者</h4>
-      <p class="hint">このアカウントは管理者です。利用状況の確認と、公開ティア表の見回りができます。</p>
+      <p class="hint">利用状況と公開ティア表を確認できます</p>
       <button type="button" class="btn primary wide" id="adminOpen">管理者メニューを開く</button>
     </section>
 
@@ -294,7 +293,7 @@
       <button type="button" class="link-btn" data-close>閉じる</button>
     </div>
     <form id="healthForm" novalidate>
-      <p class="hint">リスクの目安と、アルコールが抜ける時刻の計算に使います。あなただけが見られます（公開ティア表や管理者メニューには出ません）。</p>
+      <p class="hint">あなたにしか見えません</p>
       <label class="field"><span>性別（リスクの目安が変わります）</span>
         <select id="hSex"><option value="">答えない</option><option value="male">男性</option><option value="female">女性</option></select></label>
       <label class="field"><span>体重（kg）</span><input type="number" id="hWeight" min="20" max="300" step="0.1" inputmode="decimal" placeholder="例：65"></label>
@@ -314,10 +313,10 @@
     </div>
     <p class="msg warn" id="adminMfaWarn" hidden>管理者のアカウントは、設定の「二段階認証」をオンにしておくのがおすすめです。</p>
     <h4 class="admin-h">利用状況</h4>
-    <p class="hint">人数と件数だけです。だれが何を飲んだかは、管理者にも見えません。</p>
+    <p class="hint">人数と件数だけ。だれが何を飲んだかは見えません</p>
     <div class="stats-grid" id="adminStats"></div>
     <h4 class="admin-h">公開中のティア表</h4>
-    <p class="hint">ふさわしくない表示名や内容があれば、非公開にできます。本人はあとで公開し直せます。</p>
+    <p class="hint">ふさわしくないものは非公開に</p>
     <div id="adminTiers"></div>
     <p id="adminMsg" class="msg" role="alert"></p>
     <button type="button" class="btn wide" id="adminReload">最新にする</button>
@@ -328,6 +327,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=1"></script>
-<script src="app.js?v=29"></script>
+<script src="app.js?v=30"></script>
 </body>
 </html>
