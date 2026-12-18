@@ -10,7 +10,6 @@
   --foam: #fff6e0;
   --brick: #a5361f;
   --green: #4f6b2a;
-  --serif: "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif JP", serif;
   --sans: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", "Meiryo", sans-serif;
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
@@ -28,12 +27,11 @@ body {
   line-height: 1.5;
   -webkit-tap-highlight-color: transparent;
 }
-button, input { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 h1, h2, h3 { margin: 0; }
 
 .brand {
-  font-family: var(--serif);
   font-weight: 700;
   letter-spacing: .04em;
 }
@@ -181,12 +179,12 @@ h1, h2, h3 { margin: 0; }
   box-shadow: 3px 3px 0 var(--ink);
   padding: 14px;
 }
-.sec-title { font-family: var(--serif); font-size: 20px; margin: 8px 0 4px; }
+.sec-title { font-size: 20px; margin: 8px 0 4px; }
 .hint { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
 .empty { color: var(--muted); text-align: center; padding: 18px 8px; margin: 0; }
 
 .month-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-.month-nav h2 { font-family: var(--serif); font-size: 22px; }
+.month-nav h2 { font-size: 22px; }
 
 .strip { display: flex; gap: 6px; margin-bottom: 12px; }
 .strip > div {
@@ -238,7 +236,7 @@ h1, h2, h3 { margin: 0; }
 .day.today .dn { background: var(--ink); color: var(--foam); border-radius: 999px; padding: 0 6px; }
 .day.sel { outline: 3px solid var(--ink); outline-offset: 0; border-color: var(--ink); }
 
-.day-panel h3 { font-family: var(--serif); font-size: 19px; }
+.day-panel h3 { font-size: 19px; }
 .day-sum { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 4px; font-size: 14px; }
 .day-sum b { font-size: 18px; }
 
@@ -282,7 +280,7 @@ h1, h2, h3 { margin: 0; }
 .tier + .tier { border-top: 2px solid var(--ink); }
 .tier-lbl {
   flex: none; width: 54px; display: grid; place-items: center;
-  font-family: var(--serif); font-size: 26px; font-weight: 800;
+  font-size: 26px; font-weight: 800;
   border-right: 2px solid var(--ink);
 }
 .tier-S .tier-lbl { background: #c8501f; color: #fff6e0; }
@@ -303,7 +301,7 @@ h1, h2, h3 { margin: 0; }
 .shop-card .badge {
   flex: none; width: 44px; height: 44px; display: grid; place-items: center;
   border: 2px solid var(--ink); border-radius: 8px;
-  font-family: var(--serif); font-weight: 800; font-size: 22px;
+  font-weight: 800; font-size: 22px;
 }
 .shop-card .badge.S { background: #c8501f; color: #fff6e0; }
 .shop-card .badge.A { background: var(--amber-deep); color: #fff6e0; }
@@ -339,7 +337,7 @@ h1, h2, h3 { margin: 0; }
   padding: 14px 16px calc(18px + var(--safe-b));
 }
 .sheet-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-.sheet-head h3 { font-family: var(--serif); font-size: 20px; }
+.sheet-head h3 { font-size: 20px; }
 .sheet-actions { display: flex; gap: 10px; }
 .sheet-actions .primary { flex: 1; }
 .calc { margin: 0 0 4px; font-size: 14px; font-weight: 700; }
@@ -370,7 +368,7 @@ h1, h2, h3 { margin: 0; }
 .line-mark {
   flex: none; width: 56px; height: 40px; display: grid; place-items: center;
   border: 2px solid var(--ink); border-radius: 8px; background: #ffd24a;
-  font-family: var(--serif); font-weight: 800; font-size: 18px; letter-spacing: .04em;
+  font-weight: 800; font-size: 18px; letter-spacing: .04em;
 }
 .line-body { flex: 1; min-width: 0; }
 .line-body p { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
@@ -425,7 +423,7 @@ a.shop-card { text-decoration: none; color: var(--ink); }
 
 /* ---------- 設定・公開・二段階認証・履歴 ---------- */
 .set-sec { border-top: 2px dashed var(--line); padding-top: 14px; margin-top: 14px; }
-.set-sec h4 { margin: 0 0 6px; font-family: var(--serif); font-size: 18px; }
+.set-sec h4 { margin: 0 0 6px; font-size: 18px; }
 .switch { display: flex; align-items: center; gap: 10px; min-height: 48px; margin-bottom: 12px; font-weight: 700; }
 .switch input { width: 26px; height: 26px; accent-color: var(--amber-deep); }
 .link-as-btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; color: var(--ink); margin-bottom: 14px; }
@@ -435,9 +433,9 @@ a.shop-card { text-decoration: none; color: var(--ink); }
 #publicView .shop-chip { cursor: default; }
 #publicTiersBox { margin-top: 22px; }
 .history { margin-top: 18px; border-top: 2px dashed var(--line); padding-top: 12px; }
-.history h4 { margin: 0 0 8px; font-family: var(--serif); font-size: 17px; }
+.history h4 { margin: 0 0 8px; font-size: 17px; }
 .hist-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1.5px dashed var(--line); font-size: 14px; }
-.hist-row .badge { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border: 2px solid var(--ink); border-radius: 6px; font-family: var(--serif); font-weight: 800; }
+.hist-row .badge { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border: 2px solid var(--ink); border-radius: 6px; font-weight: 800; }
 .hist-row .badge.S { background: #c8501f; color: #fff6e0; }
 .hist-row .badge.A { background: var(--amber-deep); color: #fff6e0; }
 .hist-row .badge.B { background: var(--amber); }
@@ -467,7 +465,7 @@ a.shop-card { text-decoration: none; color: var(--ink); }
 .line-btn { background: #06c755; color: #fff; }
 #inviteShare { margin-bottom: 10px; }
 #inviteLine { margin-bottom: 0; }
-.admin-h { margin: 16px 0 4px; font-family: var(--serif); font-size: 18px; }
+.admin-h { margin: 16px 0 4px; font-size: 18px; }
 .admin-tier { padding: 12px; margin-bottom: 10px; }
 .admin-tier .info b { display: block; font-size: 16px; }
 .admin-tier .info small { color: var(--muted); font-size: 12px; }
@@ -500,3 +498,12 @@ a.shop-card { text-decoration: none; color: var(--ink); }
 .cond-box { margin: 12px 0 4px; }
 .cond-box p { font-size: 13px; font-weight: 700; margin: 0 0 6px; }
 .cond-chips .chip { min-height: 42px; flex: 1; }
+
+/* ---------- ヘルスケア連携 ---------- */
+.hk-box { margin: 12px 0 4px; padding: 12px; border: 2px dashed var(--line); border-radius: 12px; }
+.hk-box p { font-size: 13px; margin: 0 0 8px; }
+.hk-box .btn { margin-bottom: 0; }
+.steps { margin: 8px 0 12px; padding-left: 1.4em; font-size: 14px; line-height: 1.7; }
+.steps b { background: var(--amber-soft); padding: 0 4px; border-radius: 4px; }
+details.howto { margin: 8px 0 12px; }
+details.howto summary { font-weight: 700; cursor: pointer; min-height: 40px; display: flex; align-items: center; }

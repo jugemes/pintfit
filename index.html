@@ -22,7 +22,7 @@
 <link rel="manifest" href="manifest.json?v=1">
 <link rel="icon" type="image/png" href="icons/icon-192.png?v=1">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=1">
-<link rel="stylesheet" href="style.css?v=19">
+<link rel="stylesheet" href="style.css?v=20">
 </head>
 <body>
 
@@ -213,6 +213,26 @@
     </section>
 
     <section class="set-sec">
+      <h4>ヘルスケア連携（iPhone）</h4>
+      <p class="hint">飲んだ量を、iPhone の「ヘルスケア」アプリの「アルコール飲料」に記録できます。iPhone に入っている「ショートカット」アプリを使います（最初に1回だけ準備が要ります）。</p>
+      <label class="switch"><input type="checkbox" id="hkToggle"><span>ヘルスケアに送るボタンを出す</span></label>
+      <details class="howto" id="hkHowto">
+        <summary>ショートカットの作り方（最初に1回だけ）</summary>
+        <ol class="steps">
+          <li>「ショートカット」アプリを開き、右上の「＋」を押す</li>
+          <li>いちばん上の名前を <b>Pintfit記録</b> にする（この名前で呼び出します）</li>
+          <li>「アクションを検索」で <b>クリップボードを取得</b> を追加</li>
+          <li>続けて <b>ヘルスケアサンプルを記録</b> を追加</li>
+          <li>種類を <b>アルコール飲料</b> にし、値の欄をタップして <b>クリップボード</b> を選ぶ</li>
+          <li>右上の「完了」で保存</li>
+          <li>Pintfit で「ヘルスケアに送る」を押す。初回だけ、ヘルスケアへの書き込みを「許可」する</li>
+        </ol>
+        <p class="hint">送る量は、日本の基準「1ドリンク＝純アルコール10g」で数えます（ビール中ジョッキ1杯 ≒ 1.4ドリンク）。</p>
+      </details>
+      <p class="hint" id="hkNotIos" hidden>この端末は iPhone ではないため使えません。Android（ヘルスコネクト）は今後の対応です。</p>
+    </section>
+
+    <section class="set-sec">
       <h4>ティア表の公開</h4>
       <p class="hint">公開すると、URLを知っている人と「みんなのティア表」で、あなたのお店ティア表（店名・エリア・点数）が見られます。飲んだ量やひとことは公開されません。</p>
       <label class="field"><span>表示名</span><input type="text" id="pubName" maxlength="30" placeholder="名無しの酒呑み"></label>
@@ -310,6 +330,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=1"></script>
-<script src="app.js?v=26"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>

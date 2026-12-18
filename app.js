@@ -486,6 +486,7 @@
         + `<div class="line-body"><div class="meter-bar"><i style="width:${lp}%"></i></div>`
         + `<p>ビール換算 <b>${fmtMl(beerMl(v.g))}</b>（実際に飲んだ量 ${fmtMl(v.ml)}）／ WINライン ビール${LINE_L}L</p></div></div>`;
       if (v.g > 0 && S.sel < todayKey()) html += `<div class="cond-box"><p>翌日の二日酔い</p>${condChips(S.sel)}</div>`;
+      html += hkBoxHtml(S.sel, v);
       const items = v.items.slice().sort(byTime);
       html += items.map((r) => `<button type="button" class="entry" data-drink="${esc(r.id)}">`
         + `<span class="entry-time">${timeLabel(r._d)}</span>`
@@ -880,6 +881,9 @@
       html += `<div class="card health-card ask-card"><p class="ask-q">${mdk(ask)}（${wdk(ask)}）に ${fmtG(map.get(ask).g)} 飲んだ翌日、二日酔いは？</p>${condChips(ask)}</div>`;
     }
 
+    // ヘルスケアに送る（今日の分）
+    html += hkBoxHtml(today, map.get(today));
+
     // 体からアルコールが抜ける目安
     const lastDay = drankDays[drankDays.length - 1];
     if (lastDay && lastDay >= addDays(today, -1)) {
@@ -1015,6 +1019,53 @@
       btn.disabled = false;
     }
   });
+
+
+  // ---------- ヘルスケア連携（iPhone の「ショートカット」経由） ----------
+  // 量は「1ドリンク＝純アルコール10g」で数える。二重に送らないよう、送った量をこの端末に覚えておく
+  const HK_NAME = 'Pintfit記録';
+  const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const hkKey = () => `pintfit.hk.${S.user ? S.user.id : ''}`;
+  const hkOn = () => localStorage.getItem(hkKey() + '.on') === '1';
+  function hkSent() { try { return JSON.parse(localStorage.getItem(hkKey() + '.sent') || '{}'); } catch (_) { return {}; } }
+  const drinksOf = (g) => Math.round(g) / 10; // 10g = 1ドリンク（0.1 単位）
+  // 送れるのは「今日」の分だけ（ヘルスケアには送った時刻で記録されるため、過去の日を送ると日付がずれる）
+  function hkBoxHtml(day, v) {
+    if (!hkOn() || day !== todayKey() || !v || !(v.g > 0)) return '';
+    const sentG = Number(hkSent()[day] || 0);
+    const rest = v.g - sentG;
+    if (drinksOf(rest) < 0.1) return `<div class="hk-box"><p>今日の分（${drinksOf(v.g)}ドリンク）は、ヘルスケアに送り済みです</p></div>`;
+    return `<div class="hk-box"><p>${sentG > 0 ? `送り済み ${drinksOf(sentG)}ドリンク。まだ送っていない分があります` : 'ヘルスケアにまだ送っていません'}</p>`
+      + `<button type="button" class="btn primary wide" data-hk="${day}">ヘルスケアに送る（${drinksOf(rest)}ドリンク）</button></div>`;
+  }
+  document.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('[data-hk]');
+    if (!b) return;
+    const day = b.dataset.hk;
+    const v = byDayMap(S.drinks).get(day);
+    if (!v) return;
+    const sent = hkSent();
+    const rest = v.g - Number(sent[day] || 0);
+    const n = drinksOf(rest);
+    if (!(n >= 0.1)) return;
+    // ショートカットはクリップボードの数字を読む（入力としても渡しておく）
+    try { await navigator.clipboard.writeText(String(n)); } catch (_) { /* 入力の方で渡る */ }
+    sent[day] = Number(sent[day] || 0) + rest;
+    localStorage.setItem(hkKey() + '.sent', JSON.stringify(sent));
+    renderAll();
+    toast(`ショートカット「${HK_NAME}」で ${n}ドリンク を送ります`);
+    location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(HK_NAME)}&input=text&text=${encodeURIComponent(String(n))}`;
+  });
+  $('#hkToggle').addEventListener('change', () => {
+    localStorage.setItem(hkKey() + '.on', $('#hkToggle').checked ? '1' : '0');
+    if ($('#hkToggle').checked) $('#hkHowto').open = true;
+    renderAll();
+  });
+  function paintHk() {
+    $('#hkToggle').checked = hkOn();
+    $('#hkToggle').disabled = !IS_IOS;
+    $('#hkNotIos').hidden = IS_IOS;
+  }
 
   // ---------- 集計 ----------
   $$('[data-stat]').forEach((b) => b.addEventListener('click', () => {
@@ -1445,6 +1496,7 @@
     refreshMfa();
     refreshPasskeys();
     $('#adminSec').hidden = !S.isAdmin;
+    paintHk();
     showSheet('#settingsSheet');
   }
 
