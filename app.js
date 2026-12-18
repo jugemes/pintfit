@@ -803,12 +803,11 @@
   // 数字は 厚生労働省「健康に配慮した飲酒に関するガイドライン」（2024年）をもとにした目安
   const RISK_G = { male: 40, female: 20 }; // 1日あたり、生活習慣病のリスクが高まる量
   const BINGE_G = 60; // 1回の飲酒で 60g 以上は「一時多量飲酒」
-  const DEFAULT_WEEK_G = GUIDE_G * 7; // 週の上限の初期値（1日20g × 7日）
+  const WEEK_GUIDE_G = GUIDE_G * 7; // 週の目安：1日20g × 7日 ＝ 140g（だれでも同じ。自分では変えない）
   const DEFAULT_FREE_DAYS = 2;
   const HANG = ['なし', '軽い', 'つらい', 'ひどい'];
   const prof = () => S.profile || {};
   const riskG = () => RISK_G[prof().sex] || RISK_G.female;
-  const weekGoal = () => (prof().goal_week_g != null ? Number(prof().goal_week_g) : DEFAULT_WEEK_G);
   const freeGoal = () => (prof().goal_free_days != null ? Number(prof().goal_free_days) : DEFAULT_FREE_DAYS);
   const addDays = (key, n) => { const d = parseYmd(key); return ymd(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
   const mondayOf = (key) => addDays(key, -((parseYmd(key).getDay() + 6) % 7));
@@ -905,14 +904,14 @@
     // 今週
     const ws = mondayOf(today);
     const w = rangeStats(map, ws, addDays(ws, 6));
-    const goal = weekGoal();
+    const goal = WEEK_GUIDE_G;
     const fg = freeGoal();
     const first = ymd(startDay());
     const left = goal - w.g;
     html += `<h2 class="sec-title">今週（${mdk(ws)}〜${mdk(addDays(ws, 6))}）</h2><div class="card health-card">`
-      + `<div class="h-row"><span>純アルコール</span><b>${fmtG(w.g)}</b><small>／ 上限 ${goal}g</small></div>`
+      + `<div class="h-row"><span>純アルコール</span><b>${fmtG(w.g)}</b><small>／ 目安 ${goal}g（1日20g × 7日）</small></div>`
       + `<div class="meter-bar"><i class="${w.g > goal ? 'over' : ''}" style="width:${goal ? Math.min(100, (w.g / goal) * 100) : 100}%"></i></div>`
-      + `<p class="h-note">${left >= 0 ? `あと ${fmtG(left)}（ビール中ジョッキ 約${Math.floor(left / 14)}杯）` : `上限を ${fmtG(-left)} こえています`}</p>`
+      + `<p class="h-note">${left >= 0 ? `目安まで あと ${fmtG(left)}（ビール中ジョッキ 約${Math.floor(left / 14)}杯）` : `目安を ${fmtG(-left)} こえています`}</p>`
       + `<div class="h-row"><span>休肝日</span><b>${w.freeDays}日</b><small>／ 目標 週${fg}日${w.freeDays >= fg ? '　達成！' : ''}</small></div>`
       + '<div class="week-dots">' + Array.from({ length: 7 }, (_, i) => {
         const k = addDays(ws, i);
@@ -967,12 +966,12 @@
       weeks.push({ label: `${mdk(k)}〜`, v: rangeStats(map, k, addDays(k, 6)).g });
     }
     html += `<h2 class="sec-title">週ごとの純アルコール</h2><div class="bars card">${barRows(weeks, fmtG)}`
-      + `<p class="h-note small">上限の目標は 週${goal}g です</p></div>`;
+      + `<p class="h-note small">週の目安は ${goal}g（1日20g × 7日）です</p></div>`;
 
     // 目標と体のこと
     const sexLabel = { male: '男性', female: '女性' }[p.sex] || '答えない';
     html += '<h2 class="sec-title">目標と体のこと</h2><div class="card health-card">'
-      + `<p class="h-note">性別：${sexLabel}　体重：${p.weight_kg ? Number(p.weight_kg) + 'kg' : '未設定'}<br>週の上限：${goal}g　休肝日：週${fg}日${p.goal_week_g == null ? '（目安の値）' : ''}</p>`
+      + `<p class="h-note">性別：${sexLabel}　体重：${p.weight_kg ? Number(p.weight_kg) + 'kg' : '未設定'}<br>休肝日の目標：週${fg}日</p>`
       + '<button type="button" class="btn wide" id="healthEdit">変更する</button></div>';
 
     $('#healthBody').innerHTML = html;
@@ -984,7 +983,6 @@
     const p = prof();
     $('#hSex').value = p.sex || '';
     $('#hWeight').value = p.weight_kg != null ? Number(p.weight_kg) : '';
-    $('#hGoal').value = weekGoal();
     $('#hFree').value = String(freeGoal());
     $('#healthMsg').textContent = '';
     showSheet('#healthSheet');
@@ -996,8 +994,6 @@
     const wt = $('#hWeight').value.trim();
     const weight = wt === '' ? null : Math.round(Number(wt) * 10) / 10;
     if (weight !== null && !(weight >= 20 && weight <= 300)) { m.textContent = '体重は20〜300kgで入れてください'; return; }
-    const goal = Math.round(Number($('#hGoal').value));
-    if ($('#hGoal').value.trim() === '' || !(goal >= 0 && goal <= 2000)) { m.textContent = '週の上限は0〜2000gで入れてください'; return; }
     const btn = $('#healthSave');
     btn.disabled = true;
     try {
@@ -1005,7 +1001,6 @@
         user_id: S.user.id,
         sex: $('#hSex').value || null,
         weight_kg: weight,
-        goal_week_g: goal,
         goal_free_days: Number($('#hFree').value),
       }).select().single();
       if (error) throw error;

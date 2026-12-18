@@ -298,8 +298,6 @@
       <label class="field"><span>性別（リスクの目安が変わります）</span>
         <select id="hSex"><option value="">答えない</option><option value="male">男性</option><option value="female">女性</option></select></label>
       <label class="field"><span>体重（kg）</span><input type="number" id="hWeight" min="20" max="300" step="0.1" inputmode="decimal" placeholder="例：65"></label>
-      <label class="field"><span>1週間の純アルコールの上限（g）</span><input type="number" id="hGoal" min="0" max="2000" step="1" inputmode="numeric"></label>
-      <p class="hint">目安：1日20g × 7日 ＝ 140g（ビール中ジョッキ 約10杯）</p>
       <label class="field"><span>1週間の休肝日の目標</span><select id="hFree"><option value="0">0日</option><option value="1">1日</option><option value="2">2日</option><option value="3">3日</option><option value="4">4日</option><option value="5">5日</option><option value="6">6日</option><option value="7">7日</option></select></label>
       <p id="healthMsg" class="msg" role="alert"></p>
       <button type="submit" class="btn primary wide" id="healthSave">保存する</button>
@@ -330,6 +328,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=1"></script>
-<script src="app.js?v=27"></script>
+<script src="app.js?v=28"></script>
 </body>
 </html>
