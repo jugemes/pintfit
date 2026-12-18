@@ -361,10 +361,17 @@
     if (S.drinks.length && S.drinks[0]._d < d) d = S.drinks[0]._d;
     return new Date(d.getFullYear(), d.getMonth(), d.getDate());
   }
+  // 今日の分は、17時を過ぎるまで休肝日に数えない（朝から「休肝日」とは出さない）
+  const FREE_FROM_H = 17;
+  const todayFreeYet = () => { const h = new Date().getHours(); return h >= FREE_FROM_H || h < DAY_START_H; };
+  const todayDrank = () => { const t = todayKey(); return S.drinks.some((r) => r._day === t && alc(r) > 0); };
+  // 今日を数えに入れるか（飲んだ日、または 17時を過ぎて飲んでいない日なら入れる）
+  const countToday = () => todayDrank() || todayFreeYet();
+
   // 期間 [start, end) のうち、記録を始めた日から今日までの日数
   function trackedDays(start, end) {
-    const n = new Date();
-    const tomorrow = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1);
+    const t = parseYmd(todayKey());
+    const tomorrow = new Date(t.getFullYear(), t.getMonth(), t.getDate() + (countToday() ? 1 : 0));
     const first = startDay();
     const s = start > first ? start : first;
     const e = end < tomorrow ? end : tomorrow;
@@ -470,7 +477,9 @@
     if (!v) {
       const text = S.sel > todayKey() ? 'まだ先の日です'
         : S.sel < ymd(startDay()) ? '登録する前の日です（休肝日には数えません）'
-          : '記録はありません。休肝日です';
+          : S.sel !== todayKey() ? '記録はありません。休肝日です'
+            : todayFreeYet() ? '今のところ休肝日です。あれ、今日は飲まないの？🍺'
+              : `まだ記録はありません（休肝日かどうかは${FREE_FROM_H}時から数えます）`;
       html += `<p class="empty">${text}</p>`;
     } else {
       const pct = Math.round((v.g / GUIDE_G) * 100);
@@ -820,7 +829,9 @@
     const today = todayKey();
     const end = to > today ? today : to;
     const o = { days: 0, g: 0, drinkDays: 0, freeDays: 0, binge: 0 };
+    const skipToday = !countToday();
     for (let k = from < first ? first : from; k <= end; k = addDays(k, 1)) {
+      if (k === today && skipToday) continue;
       o.days++;
       const v = map.get(k);
       if (v && v.g > 0) { o.g += v.g; o.drinkDays++; if (v.g >= BINGE_G) o.binge++; } else o.freeDays++;
@@ -916,7 +927,7 @@
       + '<div class="week-dots">' + Array.from({ length: 7 }, (_, i) => {
         const k = addDays(ws, i);
         const v = map.get(k);
-        const st = k > today ? 'future' : k < first ? 'none' : v && v.g > 0 ? 'drank' : 'free';
+        const st = k > today ? 'future' : k < first ? 'none' : v && v.g > 0 ? 'drank' : k === today && !countToday() ? 'future' : 'free';
         return `<span class="${st}">${wdk(k)}<i>${st === 'free' ? '休' : st === 'drank' ? Math.round(v.g) : ''}</i></span>`;
       }).join('') + '</div>'
       + '<p class="h-note small">丸の中の数字は、その日の純アルコール（g）です</p></div>';
