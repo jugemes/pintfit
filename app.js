@@ -478,7 +478,7 @@
       const text = S.sel > todayKey() ? 'まだ先の日'
         : S.sel < ymd(startDay()) ? '登録前の日'
           : S.sel !== todayKey() ? '休肝日'
-            : todayFreeYet() ? 'あれ、今日は飲まない？ このままなら休肝日🍺'
+            : todayFreeYet() ? 'あれ、今日は飲まない？ このままなら休肝日'
               : 'まだ飲んでいません';
       html += `<p class="empty">${text}</p>`;
     } else {
@@ -920,10 +920,10 @@
     const first = ymd(startDay());
     const left = goal - w.g;
     html += `<h2 class="sec-title">今週　${mdk(ws)}〜${mdk(addDays(ws, 6))}</h2><div class="card health-card">`
-      + `<div class="h-row"><span>純アルコール</span><b>${fmtG(w.g)}</b><small>／ 目安 ${goal}g</small></div>`
+      + `<div class="h-row"><span>純アルコール</span><b>${fmtG(w.g)}</b><small>目安 ${goal}g</small></div>`
       + `<div class="meter-bar"><i class="${w.g > goal ? 'over' : ''}" style="width:${goal ? Math.min(100, (w.g / goal) * 100) : 100}%"></i></div>`
       + `<p class="h-note">${left >= 0 ? `目安まで あと ${fmtG(left)}・中ジョッキ ${Math.floor(left / 14)}杯ぶん` : `目安を ${fmtG(-left)} オーバー`}</p>`
-      + `<div class="h-row"><span>休肝日</span><b>${w.freeDays}日</b><small>／ 目標 週${fg}日${w.freeDays >= fg ? '　達成！' : ''}</small></div>`
+      + `<div class="h-row"><span>休肝日</span><b>${w.freeDays}日</b><small>目標 週${fg}日${w.freeDays >= fg ? '・達成' : ''}</small></div>`
       + '<div class="week-dots">' + Array.from({ length: 7 }, (_, i) => {
         const k = addDays(ws, i);
         const v = map.get(k);
@@ -944,9 +944,9 @@
     }[lv];
     html += '<h2 class="sec-title">この4週間</h2><div class="card health-card">'
       + `<p class="risk ${lv}">${lvText}</p>`
-      + `<div class="h-row"><span>1日平均</span><b>${fmtG(avg)}</b><small>純アルコール</small></div>`
+      + `<div class="h-row"><span>1日平均</span><b>${fmtG(avg)}</b></div>`
       + `<div class="h-row"><span>60g以上の日</span><b>${r4.binge}日</b><small>1回60g以上は控えたい量</small></div>`
-      + `<div class="h-row"><span>休肝日</span><b>週${r4.days ? Math.round((r4.freeDays / r4.days) * 7 * 10) / 10 : 0}日</b><small>平均</small></div>`
+      + `<div class="h-row"><span>休肝日（週あたり）</span><b>${r4.days ? Math.round((r4.freeDays / r4.days) * 7 * 10) / 10 : 0}日</b></div>`
       + (r4.days < 7 ? '<p class="h-note">まだ記録が少ないので参考程度に</p>' : '')
       + (p.sex ? '' : '<p class="h-note">性別を入れると判定が正確になります</p>')
       + '<p class="src">厚生労働省「健康に配慮した飲酒に関するガイドライン」より。リスクが高まる量は1日 男性40g・女性20g</p></div>';
@@ -960,9 +960,9 @@
       const yes = logs.filter((x) => x.hv >= 1);
       const no = logs.filter((x) => x.hv === 0);
       const avgOf = (a) => a.reduce((t, x) => t + x.v.g, 0) / a.length;
-      html += `<div class="h-row"><span>記録した日</span><b>${logs.length}日</b><small>うち二日酔いあり ${yes.length}日</small></div>`;
-      if (yes.length) html += `<div class="h-row"><span>二日酔いあり</span><b>${fmtG(avgOf(yes))}</b><small>の日の平均</small></div>`;
-      if (no.length) html += `<div class="h-row"><span>二日酔いなし</span><b>${fmtG(avgOf(no))}</b><small>の日の平均</small></div>`;
+      html += `<div class="h-row"><span>記録した日</span><b>${logs.length}日</b><small>うち二日酔い ${yes.length}日</small></div>`;
+      if (yes.length) html += `<div class="h-row"><span>二日酔いした日の平均</span><b>${fmtG(avgOf(yes))}</b></div>`;
+      if (no.length) html += `<div class="h-row"><span>二日酔いしなかった日の平均</span><b>${fmtG(avgOf(no))}</b></div>`;
       if (yes.length) {
         const min = Math.min(...yes.map((x) => x.v.g));
         html += `<p class="h-note"><b>${fmtG(min)}</b>・中ジョッキ ${Math.round(min / 14 * 10) / 10}杯ぶんあたりから、二日酔いが出ています</p>`;
