@@ -22,7 +22,7 @@
 <link rel="manifest" href="manifest.json?v=1">
 <link rel="icon" type="image/png" href="icons/icon-192.png?v=1">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=1">
-<link rel="stylesheet" href="style.css?v=17">
+<link rel="stylesheet" href="style.css?v=18">
 </head>
 <body>
 
@@ -248,9 +248,34 @@
       <p class="hint" id="passkeyNo" hidden>このブラウザはパスキーに対応していません。</p>
     </section>
 
+    <section class="set-sec" id="adminSec" hidden>
+      <h4>管理者</h4>
+      <p class="hint">このアカウントは管理者です。利用状況の確認と、公開ティア表の見回りができます。</p>
+      <button type="button" class="btn primary wide" id="adminOpen">管理者メニューを開く</button>
+    </section>
+
     <section class="set-sec">
       <button type="button" class="btn wide" id="logoutBtn">ログアウト</button>
     </section>
+  </div>
+</div>
+
+<!-- 管理者メニュー（管理者にだけ表示） -->
+<div id="adminSheet" class="sheet-wrap" hidden>
+  <div class="sheet">
+    <div class="sheet-head">
+      <h3>管理者メニュー</h3>
+      <button type="button" class="link-btn" data-close>閉じる</button>
+    </div>
+    <p class="msg warn" id="adminMfaWarn" hidden>管理者のアカウントは、設定の「二段階認証」をオンにしておくのがおすすめです。</p>
+    <h4 class="admin-h">利用状況</h4>
+    <p class="hint">人数と件数だけです。だれが何を飲んだかは、管理者にも見えません。</p>
+    <div class="stats-grid" id="adminStats"></div>
+    <h4 class="admin-h">公開中のティア表</h4>
+    <p class="hint">ふさわしくない表示名や内容があれば、非公開にできます。本人はあとで公開し直せます。</p>
+    <div id="adminTiers"></div>
+    <p id="adminMsg" class="msg" role="alert"></p>
+    <button type="button" class="btn wide" id="adminReload">最新にする</button>
   </div>
 </div>
 
@@ -258,6 +283,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=1"></script>
-<script src="app.js?v=24"></script>
+<script src="app.js?v=25"></script>
 </body>
 </html>

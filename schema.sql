@@ -166,3 +166,94 @@ create policy "drinks_mfa"   on public.drinks       as restrictive for all to au
 create policy "shops_mfa"    on public.shops        as restrictive for all to authenticated using (public.mfa_ok()) with check (public.mfa_ok());
 create policy "reviews_mfa"  on public.shop_reviews as restrictive for all to authenticated using (public.mfa_ok()) with check (public.mfa_ok());
 create policy "profiles_mfa" on public.profiles     as restrictive for all to authenticated using (public.mfa_ok()) with check (public.mfa_ok());
+
+-- =========================================================
+-- 追加（3回目）：管理者
+-- ここから下も、何度実行してもエラーになりません
+-- 管理者の登録は、このファイルではなく SQL Editor で別に行います
+-- =========================================================
+
+-- 管理者のリスト（アプリからは誰も読み書きできない。SQL Editor からだけ追加・削除できる）
+create table if not exists public.admins (
+  user_id     uuid primary key references auth.users(id) on delete cascade,
+  created_at  timestamptz not null default now()
+);
+alter table public.admins enable row level security;
+revoke all on public.admins from anon, authenticated;
+
+-- ログイン中の人が管理者かどうか（二段階認証を設定している人は、確認コードを入れたときだけ）
+create or replace function public.is_admin()
+returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select exists (select 1 from public.admins a where a.user_id = auth.uid()) and public.mfa_ok();
+$$;
+revoke all on function public.is_admin() from public, anon;
+grant execute on function public.is_admin() to authenticated;
+
+-- 利用状況（人数と件数だけ。だれが何を飲んだかは見えない）
+drop function if exists public.admin_stats();
+create function public.admin_stats()
+returns table (users bigint, new_users_7d bigint, active_7d bigint, active_30d bigint,
+               drinks bigint, drinks_7d bigint, shops bigint, public_tiers bigint, mfa_users bigint)
+language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if not public.is_admin() then
+    raise exception 'not_admin' using errcode = '42501';
+  end if;
+  return query select
+    (select count(*) from auth.users),
+    (select count(*) from auth.users u where u.created_at >= now() - interval '7 days'),
+    (select count(distinct d.user_id) from public.drinks d where d.created_at >= now() - interval '7 days'),
+    (select count(distinct d.user_id) from public.drinks d where d.created_at >= now() - interval '30 days'),
+    (select count(*) from public.drinks),
+    (select count(*) from public.drinks d where d.created_at >= now() - interval '7 days'),
+    (select count(*) from public.shops),
+    (select count(*) from public.profiles p where p.tier_public),
+    (select count(distinct f.user_id) from auth.mfa_factors f where f.status = 'verified');
+end;
+$$;
+revoke all on function public.admin_stats() from public, anon;
+grant execute on function public.admin_stats() to authenticated;
+
+-- 公開中のティア表（見回り用）
+drop function if exists public.admin_public_tiers();
+create function public.admin_public_tiers()
+returns table (display_name text, public_token uuid, shop_count bigint, updated_at timestamptz)
+language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if not public.is_admin() then
+    raise exception 'not_admin' using errcode = '42501';
+  end if;
+  return query
+    select p.display_name, p.public_token, count(s.id), p.updated_at
+    from public.profiles p
+    left join public.shops s on s.user_id = p.user_id
+    where p.tier_public
+    group by p.user_id, p.display_name, p.public_token, p.updated_at
+    order by p.updated_at desc;
+end;
+$$;
+revoke all on function public.admin_public_tiers() from public, anon;
+grant execute on function public.admin_public_tiers() to authenticated;
+
+-- 公開中のティア表を非公開にする（表示名がふさわしくないときは、名前も元に戻せる）
+create or replace function public.admin_hide_tier(p_token uuid, p_reset_name boolean default false)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if not public.is_admin() then
+    raise exception 'not_admin' using errcode = '42501';
+  end if;
+  update public.profiles
+     set tier_public = false,
+         display_name = case when p_reset_name then '名無しの酒呑み' else display_name end,
+         updated_at = now()
+   where public_token = p_token;
+end;
+$$;
+revoke all on function public.admin_hide_tier(uuid, boolean) from public, anon;
+grant execute on function public.admin_hide_tier(uuid, boolean) to authenticated;

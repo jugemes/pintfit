@@ -238,7 +238,7 @@
   async function setUser(user) {
     if (!user) {
       S.user = null;
-      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = [];
+      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false;
       $('#authPw').value = '';
       closeSheets();
       showView('#authView');
@@ -334,7 +334,15 @@
       S.profile = error ? null : data;
     } catch (_) { S.profile = null; }
     await loadPublicTiers();
+    await loadAdmin();
     renderAll();
+  }
+  // 管理者かどうかは Supabase 側（admins テーブル）で決まる。画面からは変えられない
+  async function loadAdmin() {
+    try {
+      const { data, error } = await sb.rpc('is_admin');
+      S.isAdmin = !error && data === true;
+    } catch (_) { S.isAdmin = false; }
   }
   async function loadPublicTiers() {
     try {
@@ -1210,8 +1218,67 @@
     paintPublic();
     refreshMfa();
     refreshPasskeys();
+    $('#adminSec').hidden = !S.isAdmin;
     showSheet('#settingsSheet');
   }
+
+  // ---------- 管理者メニュー ----------
+  $('#adminOpen').addEventListener('click', () => {
+    showSheet('#adminSheet');
+    loadAdminPanel();
+  });
+  $('#adminReload').addEventListener('click', () => loadAdminPanel());
+  async function loadAdminPanel() {
+    const m = $('#adminMsg');
+    m.className = 'msg'; m.textContent = '';
+    $('#adminStats').innerHTML = '<p class="hint">読み込んでいます…</p>';
+    $('#adminTiers').innerHTML = '';
+    try {
+      const f = await sb.auth.mfa.listFactors();
+      const all = (f.data && (f.data.all || f.data.totp)) || [];
+      $('#adminMfaWarn').hidden = all.some((x) => x.status === 'verified');
+    } catch (_) { $('#adminMfaWarn').hidden = true; }
+    try {
+      const st = await sb.rpc('admin_stats');
+      if (st.error) throw st.error;
+      const a = (Array.isArray(st.data) ? st.data[0] : st.data) || {};
+      const n = (k) => Number(a[k] || 0).toLocaleString('ja-JP');
+      $('#adminStats').innerHTML = [
+        ['登録している人', `${n('users')}人`, `この7日で +${n('new_users_7d')}人`],
+        ['記録している人', `${n('active_7d')}人`, `この7日（30日では ${n('active_30d')}人）`],
+        ['飲んだ記録', `${n('drinks')}件`, `この7日で +${n('drinks_7d')}件`],
+        ['評価したお店', `${n('shops')}軒`, 'みんなの合計'],
+        ['公開中のティア表', `${n('public_tiers')}人`, ''],
+        ['二段階認証', `${n('mfa_users')}人`, 'オンにしている人'],
+      ].map(([l, v, sub]) => `<div class="card stat"><span>${l}</span><b>${v}</b><small>${sub || '　'}</small></div>`).join('');
+      const tr = await sb.rpc('admin_public_tiers');
+      if (tr.error) throw tr.error;
+      const list = tr.data || [];
+      $('#adminTiers').innerHTML = list.length ? list.map((t) => `<div class="card admin-tier" data-token="${esc(t.public_token)}">`
+        + `<div class="info"><b>${esc(t.display_name)}</b><small>${Number(t.shop_count)}軒・${mdOf(new Date(t.updated_at))} 更新</small></div>`
+        + `<div class="admin-actions"><a class="btn link-as-btn" href="?tier=${encodeURIComponent(t.public_token)}" target="_blank" rel="noopener">見る</a>`
+        + '<button type="button" class="btn" data-hide>非公開にする</button>'
+        + '<button type="button" class="btn" data-hide-name>名前も戻して非公開</button></div></div>').join('')
+        : '<p class="empty card">公開中のティア表はありません</p>';
+    } catch (e) {
+      $('#adminStats').innerHTML = '';
+      m.textContent = /not_admin/.test(String(e && e.message)) ? '管理者として確認できませんでした。ログインし直してください' : msg(e);
+    }
+  }
+  $('#adminTiers').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('[data-hide], [data-hide-name]');
+    if (!b) return;
+    const card = b.closest('[data-token]');
+    const name = card.querySelector('b').textContent;
+    const resetName = b.matches('[data-hide-name]');
+    if (!confirm(resetName ? `「${name}」のティア表を非公開にして、表示名を「名無しの酒呑み」に戻しますか？` : `「${name}」のティア表を非公開にしますか？`)) return;
+    b.disabled = true;
+    const { error } = await sb.rpc('admin_hide_tier', { p_token: card.dataset.token, p_reset_name: resetName });
+    if (error) { $('#adminMsg').textContent = msg(error); b.disabled = false; return; }
+    toast('非公開にしました');
+    await loadPublicTiers();
+    loadAdminPanel();
+  });
 
   $('#pubSave').addEventListener('click', async () => {
     const m = $('#pubMsg');

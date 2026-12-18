@@ -467,3 +467,11 @@ a.shop-card { text-decoration: none; color: var(--ink); }
 .line-btn { background: #06c755; color: #fff; }
 #inviteShare { margin-bottom: 10px; }
 #inviteLine { margin-bottom: 0; }
+.admin-h { margin: 16px 0 4px; font-family: var(--serif); font-size: 18px; }
+.admin-tier { padding: 12px; margin-bottom: 10px; }
+.admin-tier .info b { display: block; font-size: 16px; }
+.admin-tier .info small { color: var(--muted); font-size: 12px; }
+.admin-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.admin-actions .link-as-btn { margin-bottom: 0; }
+.admin-actions [data-hide-name] { grid-column: 1 / -1; }
+.msg.warn { background: var(--amber-soft); padding: 8px 10px; border-radius: 8px; color: var(--ink); }
