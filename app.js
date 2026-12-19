@@ -145,6 +145,11 @@
   };
   // URL に ?tier=... があれば、公開ティア表だけを表示する
   const PUBLIC_TOKEN = new URLSearchParams(location.search).get('tier');
+  if (/[?&]openExternalBrowser=/.test(location.search)) {
+    const q = new URLSearchParams(location.search);
+    q.delete('openExternalBrowser');
+    history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : ''));
+  }
 
   // ---------- メッセージ ----------
   function msg(e) {
@@ -1073,6 +1078,141 @@
     $('#hkNotIos').hidden = IS_IOS;
   }
 
+
+  // ---------- ホーム画面に追加（端末ごとの案内） ----------
+  const UA = navigator.userAgent;
+  const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  function deviceKind() {
+    if (/\bLine\//i.test(UA)) return 'line';
+    if (/Instagram|FBAN|FBAV|Twitter|; wv\)/i.test(UA)) return 'inapp';
+    if (IS_IOS) {
+      if (/CriOS/.test(UA)) return 'ios-chrome';
+      if (/FxiOS|EdgiOS/.test(UA)) return 'ios-other';
+      return /iPad|Macintosh/.test(UA) ? 'ipad' : 'ios-safari';
+    }
+    if (/Android/.test(UA)) return /SamsungBrowser/.test(UA) ? 'android-samsung' : /Chrome/.test(UA) ? 'android-chrome' : 'android-other';
+    if (/Macintosh/.test(UA) && /Safari/.test(UA) && !/Chrome|Chromium|Edg\//.test(UA)) return 'mac-safari';
+    if (/Edg\//.test(UA)) return 'pc-edge';
+    if (/Chrome/.test(UA)) return 'pc-chrome';
+    return 'pc-other';
+  }
+  const KIND = deviceKind();
+  const groupOf = (k) => (/^(ios|ipad)/.test(k) ? 'iphone' : /^android/.test(k) ? 'android' : /^(line|inapp)$/.test(k) ? (IS_IOS ? 'iphone' : 'android') : 'pc');
+  let installEvt = null; // Android・パソコンの Chrome / Edge では、ボタン1つで追加できる
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; paintA2hs(); });
+  window.addEventListener('appinstalled', () => { installEvt = null; localStorage.setItem('pintfit.a2hs.closed', '1'); paintA2hs(); toast('ホーム画面に追加しました'); });
+
+  const SHARE_ICON = '<span class="ico" aria-label="共有ボタン">□↑</span>';
+  const GUIDES = {
+    'ios-safari': { title: 'iPhone の Safari', steps: [
+      `画面の下（または上）にある共有ボタン ${SHARE_ICON} を押す。見当たらないときは「…」から「共有」`,
+      '少し下にスクロールして「ホーム画面に追加」',
+      '右上の「追加」を押す',
+    ] },
+    'ipad': { title: 'iPad の Safari', steps: [
+      `右上の共有ボタン ${SHARE_ICON} を押す`,
+      '「ホーム画面に追加」',
+      '右上の「追加」を押す',
+    ] },
+    'ios-chrome': { title: 'iPhone の Chrome', steps: [
+      `アドレスバーの右にある共有ボタン ${SHARE_ICON} を押す`,
+      '「ホーム画面に追加」（見当たらなければ「その他」から）',
+      '右上の「追加」を押す',
+    ] },
+    'ios-other': { title: 'iPhone', steps: [
+      'このページを Safari で開く',
+      `共有ボタン ${SHARE_ICON} から「ホーム画面に追加」`,
+      '右上の「追加」を押す',
+    ] },
+    'android-chrome': { title: 'Android の Chrome', steps: [
+      '右上の「︙」を押す',
+      '「ホーム画面に追加」または「アプリをインストール」',
+      '「インストール」を押す',
+    ] },
+    'android-samsung': { title: 'Galaxy の Samsung Internet', steps: [
+      '下の「≡」を押す',
+      '「ページを追加」→「ホーム画面」',
+      '「追加」を押す',
+    ] },
+    'android-other': { title: 'Android', steps: [
+      'このページを Chrome で開く',
+      '右上の「︙」から「ホーム画面に追加」',
+      '「インストール」を押す',
+    ] },
+    'pc-chrome': { title: 'パソコンの Chrome', steps: [
+      'アドレスバーの右にある「インストール」のアイコンを押す',
+      '見当たらないときは、右上の「︙」→「キャスト、保存、共有」→「ページをアプリとしてインストール」',
+      '「インストール」を押す',
+    ] },
+    'pc-edge': { title: 'パソコンの Edge', steps: [
+      '右上の「…」→「アプリ」→「このサイトをアプリとしてインストール」',
+      '「インストール」を押す',
+    ] },
+    'mac-safari': { title: 'Mac の Safari', steps: [
+      'メニューバーの「ファイル」→「Dock に追加」',
+      '「追加」を押す',
+    ] },
+    'pc-other': { title: 'パソコン', steps: [
+      'このページを Chrome か Edge で開く',
+      'アドレスバーの右にある「インストール」のアイコンを押す',
+    ] },
+  };
+  const DEV_GUIDES = { iphone: ['ios-safari', 'ios-chrome', 'ipad'], android: ['android-chrome', 'android-samsung'], pc: ['pc-chrome', 'pc-edge', 'mac-safari'] };
+  let a2hsDev = groupOf(KIND);
+
+  function guideHtml(k, mine) {
+    const g = GUIDES[k];
+    return `<div class="a2hs-guide${mine ? ' mine' : ''}"><p class="a2hs-title">${g.title}${mine ? '<small>この端末</small>' : ''}</p>`
+      + `<ol class="steps">${g.steps.map((x) => `<li>${x}</li>`).join('')}</ol></div>`;
+  }
+  function renderA2hs() {
+    $$('#a2hsDevs [data-dev]').forEach((b) => b.classList.toggle('on', b.dataset.dev === a2hsDev));
+    let html = '';
+    if (isStandalone()) html += '<p class="a2hs-done">この端末では、もうホーム画面から開いています</p>';
+    if (KIND === 'line' || KIND === 'inapp') {
+      html += `<div class="a2hs-warn"><p><b>${KIND === 'line' ? 'LINE' : 'アプリ'}の中で開いています。</b>このままだとホーム画面に追加できないので、Safari か Chrome で開き直してください</p>`
+        + (KIND === 'line' ? `<a class="btn primary wide link-as-btn" href="${APP_URL}?openExternalBrowser=1">ブラウザで開き直す</a>` : '<p>右上（または右下）のメニューから「ブラウザで開く」を選びます。</p>')
+        + '</div>';
+    }
+    if (installEvt && a2hsDev === groupOf(KIND)) {
+      html += '<button type="button" class="btn primary wide" id="a2hsInstall">この端末に追加する</button>';
+    }
+    const mine = DEV_GUIDES[a2hsDev].includes(KIND) ? KIND : null;
+    const list = mine ? [mine].concat(DEV_GUIDES[a2hsDev].filter((k) => k !== mine)) : DEV_GUIDES[a2hsDev];
+    html += list.map((k) => guideHtml(k, k === mine)).join('');
+    $('#a2hsBody').innerHTML = html;
+  }
+  function openA2hs() {
+    a2hsDev = groupOf(KIND);
+    renderA2hs();
+    showSheet('#a2hsSheet');
+  }
+  function paintA2hs() {
+    const closed = localStorage.getItem('pintfit.a2hs.closed') === '1';
+    $('#a2hsBanner').hidden = isStandalone() || closed;
+    $$('.a2hs-link').forEach((b) => { b.hidden = isStandalone(); });
+    $('#a2hsState').textContent = isStandalone() ? 'この端末では、ホーム画面から開いています' : 'アプリみたいに、ホーム画面からすぐ開けるようになります';
+    if (!$('#a2hsSheet').hidden) renderA2hs();
+  }
+  document.addEventListener('click', async (ev) => {
+    if (ev.target.closest('[data-a2hs-open]')) { openA2hs(); return; }
+    const d = ev.target.closest('#a2hsDevs [data-dev]');
+    if (d) { a2hsDev = d.dataset.dev; renderA2hs(); return; }
+    if (ev.target.closest('#a2hsInstall') && installEvt) {
+      const e = installEvt;
+      installEvt = null;
+      e.prompt();
+      try { await e.userChoice; } catch (_) { /* 何もしない */ }
+      paintA2hs();
+    }
+  });
+  $('#a2hsClose').addEventListener('click', () => {
+    localStorage.setItem('pintfit.a2hs.closed', '1');
+    paintA2hs();
+    toast('「設定」からいつでも見られます');
+  });
+  paintA2hs();
+
   // ---------- 集計 ----------
   $$('[data-stat]').forEach((b) => b.addEventListener('click', () => {
     S.statMode = b.dataset.stat;
@@ -1592,8 +1732,8 @@
   // ---------- 友達に紹介 ----------
   const APP_URL = `${location.origin}${location.pathname}`;
   function inviteText() {
-    let t = `飲んだ量・時間・お店を記録して、休肝日や飲みすぎのリスク、二日酔いの傾向までわかる「Pintfit」っていうアプリ使ってるよ。お店のティア表も作れる🍺\n${APP_URL}`;
-    if (S.profile && S.profile.tier_public && $('#inviteTier').checked) t += `\n\nわたしのお店ティア表はこちら\n${publicUrl()}`;
+    let t = `飲んだ量・時間・お店を記録して、休肝日や飲みすぎのリスク、二日酔いの傾向までわかる「Pintfit」っていうアプリ使ってるよ。お店のティア表も作れる🍺\n${APP_URL}?openExternalBrowser=1`;
+    if (S.profile && S.profile.tier_public && $('#inviteTier').checked) t += `\n\nわたしのお店ティア表はこちら\n${publicUrl()}&openExternalBrowser=1`;
     return t;
   }
   function paintInvite() {
