@@ -1110,7 +1110,10 @@
     try { await navigator.clipboard.writeText(String(n)); } catch (_) { toast('コピーできませんでした'); b.disabled = false; return; }
     const last = new Date(Math.max(...v.items.map((r) => r._d.getTime())));
     const p2 = (x) => String(x).padStart(2, '0');
-    const when = `${last.getFullYear()}/${p2(last.getMonth() + 1)}/${p2(last.getDate())} ${p2(last.getHours())}:${p2(last.getMinutes())}`;
+    // 0時を過ぎて飲んでいた日も、ヘルスケアでは飲んだ日の日付に入れる（23:59 にする）
+    const lastKey = `${last.getFullYear()}-${p2(last.getMonth() + 1)}-${p2(last.getDate())}`;
+    const when = lastKey > day ? `${day.replace(/-/g, '/')} 23:59`
+      : `${last.getFullYear()}/${p2(last.getMonth() + 1)}/${p2(last.getDate())} ${p2(last.getHours())}:${p2(last.getMinutes())}`;
     // 先に「送った」と保存できたときだけ送る（保存できないと、別の端末から二重に送れてしまうため）
     if (!(await hkSave(day, { sent: rec.sent + rest, last: rest }))) { b.disabled = false; return; }
     toast('ヘルスケアに送ります');
