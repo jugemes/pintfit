@@ -133,6 +133,8 @@
     drinks: [],
     shops: [],
     conditions: new Map(), // 飲んだ日 → 翌日の二日酔い（0〜3）
+    hkSent: {}, // 飲んだ日 → ヘルスケアに送った量 { sent: g, last: 最後に送った g }
+    hkRemote: false, // 送った量を Supabase に保存できるか
     tab: 'cal',
     calY: now0.getFullYear(), calM: now0.getMonth(),
     sel: dayKeyOf(now0),
@@ -244,7 +246,7 @@
   async function setUser(user) {
     if (!user) {
       S.user = null;
-      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false; S.conditions = new Map();
+      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false; S.conditions = new Map(); S.hkSent = {}; S.hkRemote = false;
       $('#authPw').value = '';
       closeSheets();
       showView('#authView');
@@ -339,6 +341,15 @@
       const c = await fetchAll('day_conditions', 'day');
       S.conditions = new Map(c.map((x) => [x.day, Number(x.hangover)]));
     } catch (_) { S.conditions = new Map(); }
+    try {
+      const hs = await fetchAll('health_sent', 'day');
+      S.hkSent = Object.fromEntries(hs.map((x) => [x.day, { sent: Number(x.sent_g), last: Number(x.last_g) }]));
+      S.hkRemote = true;
+    } catch (_) {
+      // SQL を実行する前は、この端末に覚えておく
+      S.hkRemote = false;
+      S.hkSent = hkLocal();
+    }
     try {
       const { data, error } = await sb.from('profiles').select('*').maybeSingle();
       S.profile = error ? null : data;
@@ -1033,37 +1044,67 @@
 
 
   // ---------- ヘルスケア連携（iPhone の「ショートカット」経由） ----------
-  // 量は「1ドリンク＝純アルコール10g」で数える。二重に送らないよう、送った量をこの端末に覚えておく
+  // 量は「1ドリンク＝純アルコール10g」で数える。二重に送らないよう、送った量を Supabase に保存する
   const HK_NAME = 'Pintfit記録';
   const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   const hkKey = () => `pintfit.hk.${S.user ? S.user.id : ''}`;
   const hkOn = () => localStorage.getItem(hkKey() + '.on') === '1';
-  function hkSent() { try { return JSON.parse(localStorage.getItem(hkKey() + '.sent') || '{}'); } catch (_) { return {}; } }
+  function hkLocal() {
+    try {
+      const o = JSON.parse(localStorage.getItem(hkKey() + '.sent') || '{}');
+      return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'number' ? { sent: v, last: 0 } : v]));
+    } catch (_) { return {}; }
+  }
+  async function hkSave(day, rec) {
+    const prev = S.hkSent[day];
+    S.hkSent[day] = rec;
+    renderAll();
+    if (!S.hkRemote) { localStorage.setItem(hkKey() + '.sent', JSON.stringify(S.hkSent)); return true; }
+    const { error } = await sb.from('health_sent')
+      .upsert({ user_id: S.user.id, day, sent_g: Math.round(rec.sent * 10) / 10, last_g: Math.round(rec.last * 10) / 10, updated_at: new Date().toISOString() }, { onConflict: 'user_id,day' });
+    if (error) {
+      if (prev) S.hkSent[day] = prev; else delete S.hkSent[day];
+      renderAll();
+      toast(msg(error));
+      return false;
+    }
+    return true;
+  }
   const drinksOf = (g) => Math.round(g) / 10; // 10g = 1ドリンク（0.1 単位）
   // 送れるのは「今日」の分だけ（ヘルスケアには送った時刻で記録されるため、過去の日を送ると日付がずれる）
   function hkBoxHtml(day, v) {
     if (!hkOn() || day !== todayKey() || !v || !(v.g > 0)) return '';
-    const sentG = Number(hkSent()[day] || 0);
-    const rest = v.g - sentG;
-    if (drinksOf(rest) < 0.1) return `<div class="hk-box"><p>ヘルスケアに ${drinksOf(v.g)}ドリンク 送り済み</p></div>`;
-    return `<div class="hk-box">${sentG > 0 ? `<p>送り済み ${drinksOf(sentG)}ドリンク</p>` : ''}`
-      + `<button type="button" class="btn primary wide" data-hk="${day}">ヘルスケアに送る（${drinksOf(rest)}ドリンク）</button></div>`;
+    const rec = S.hkSent[day] || { sent: 0, last: 0 };
+    const rest = v.g - rec.sent;
+    const undo = rec.last > 0 ? `<button type="button" class="link-btn hk-undo" data-hk-undo="${day}">送れていなかったら戻す</button>` : '';
+    if (drinksOf(rest) < 0.1) return `<div class="hk-box"><p>ヘルスケアに ${drinksOf(rec.sent)}ドリンク 送り済み</p>${undo}</div>`;
+    return `<div class="hk-box">${rec.sent > 0 ? `<p>送り済み ${drinksOf(rec.sent)}ドリンク</p>` : ''}`
+      + `<button type="button" class="btn primary wide" data-hk="${day}">ヘルスケアに送る（${drinksOf(rest)}ドリンク）</button>${undo}</div>`;
   }
   document.addEventListener('click', async (ev) => {
+    const u = ev.target.closest('[data-hk-undo]');
+    if (u) {
+      const day = u.dataset.hkUndo;
+      const rec = S.hkSent[day];
+      if (!rec || !(rec.last > 0)) return;
+      if (!confirm(`最後に送った ${drinksOf(rec.last)}ドリンク を「まだ送っていない」に戻しますか？\nヘルスケアに入っている場合は、戻すと二重になります`)) return;
+      if (await hkSave(day, { sent: Math.max(0, rec.sent - rec.last), last: 0 })) toast('戻しました');
+      return;
+    }
     const b = ev.target.closest('[data-hk]');
     if (!b) return;
     const day = b.dataset.hk;
     const v = byDayMap(S.drinks).get(day);
     if (!v) return;
-    const sent = hkSent();
-    const rest = v.g - Number(sent[day] || 0);
+    const rec = S.hkSent[day] || { sent: 0, last: 0 };
+    const rest = v.g - rec.sent;
     const n = drinksOf(rest);
     if (!(n >= 0.1)) return;
+    b.disabled = true;
     // ショートカットはクリップボードの数字を読む（入力としても渡しておく）
     try { await navigator.clipboard.writeText(String(n)); } catch (_) { /* 入力の方で渡る */ }
-    sent[day] = Number(sent[day] || 0) + rest;
-    localStorage.setItem(hkKey() + '.sent', JSON.stringify(sent));
-    renderAll();
+    // 先に「送った」と保存できたときだけ送る（保存できないと、別の端末から二重に送れてしまうため）
+    if (!(await hkSave(day, { sent: rec.sent + rest, last: rest }))) { b.disabled = false; return; }
     toast('ヘルスケアに送ります');
     location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(HK_NAME)}&input=text&text=${encodeURIComponent(String(n))}`;
   });

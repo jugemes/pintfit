@@ -289,3 +289,29 @@ create policy "conditions_update_own" on public.day_conditions for update to aut
 create policy "conditions_delete_own" on public.day_conditions for delete to authenticated using ((select auth.uid()) = user_id);
 create policy "conditions_mfa" on public.day_conditions as restrictive for all to authenticated using (public.mfa_ok()) with check (public.mfa_ok());
 grant select, insert, update, delete on public.day_conditions to authenticated;
+
+-- =========================================================
+-- 追加（5回目）：ヘルスケアに送った量
+-- どの端末・ホーム画面から送っても二重にならないよう、送った量を保存する
+-- ここから下も、何度実行してもエラーになりません
+-- =========================================================
+create table if not exists public.health_sent (
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  day         date not null,
+  sent_g      numeric(7,1) not null default 0 check (sent_g >= 0),
+  last_g      numeric(7,1) not null default 0 check (last_g >= 0),
+  updated_at  timestamptz not null default now(),
+  primary key (user_id, day)
+);
+alter table public.health_sent enable row level security;
+drop policy if exists "health_sent_select_own" on public.health_sent;
+drop policy if exists "health_sent_insert_own" on public.health_sent;
+drop policy if exists "health_sent_update_own" on public.health_sent;
+drop policy if exists "health_sent_delete_own" on public.health_sent;
+drop policy if exists "health_sent_mfa" on public.health_sent;
+create policy "health_sent_select_own" on public.health_sent for select to authenticated using ((select auth.uid()) = user_id);
+create policy "health_sent_insert_own" on public.health_sent for insert to authenticated with check ((select auth.uid()) = user_id);
+create policy "health_sent_update_own" on public.health_sent for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+create policy "health_sent_delete_own" on public.health_sent for delete to authenticated using ((select auth.uid()) = user_id);
+create policy "health_sent_mfa" on public.health_sent as restrictive for all to authenticated using (public.mfa_ok()) with check (public.mfa_ok());
+grant select, insert, update, delete on public.health_sent to authenticated;
