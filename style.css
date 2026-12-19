@@ -650,3 +650,4 @@ details.howto summary { font-weight: 700; cursor: pointer; min-height: 40px; dis
 #a2hsInstall { margin-bottom: 14px; }
 .a2hs-done { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: #e6efd9; color: #3d5520; font-weight: 700; font-size: 14px; }
 .hk-undo { display: block; margin: 6px auto 0; font-size: 13px; color: var(--muted); }
+.hk-late { margin: 10px 0 0; font-size: 13px; color: var(--muted, #8a7d6b); }

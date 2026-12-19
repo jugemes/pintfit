@@ -1048,7 +1048,12 @@
   const HK_NAME = 'Pintfit記録';
   const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   const hkKey = () => `pintfit.hk.${S.user ? S.user.id : ''}`;
-  const hkOn = () => localStorage.getItem(hkKey() + '.on') === '1';
+  // オン・オフはアカウントに保存（Safari・ホーム画面・別の端末で同じになる）
+  const hkOn = () => {
+    const m = S.user && S.user.user_metadata;
+    if (m && typeof m.hk_on === 'boolean') return m.hk_on;
+    return localStorage.getItem(hkKey() + '.on') === '1';
+  };
   function hkLocal() {
     try {
       const o = JSON.parse(localStorage.getItem(hkKey() + '.sent') || '{}');
@@ -1073,7 +1078,11 @@
   const drinksOf = (g) => Math.round(g) / 10; // 10g = 1ドリンク（0.1 単位）
   // 送れるのは「今日」の分だけ（ヘルスケアには送った時刻で記録されるため、過去の日を送ると日付がずれる）
   function hkBoxHtml(day, v) {
-    if (!hkOn() || day !== todayKey() || !v || !(v.g > 0)) return '';
+    if (!hkOn() || !v || !(v.g > 0)) return '';
+    if (day !== todayKey()) {
+      return day === addDays(todayKey(), -1) && !S.hkSent[day]
+        ? '<p class="hint hk-late">ヘルスケアに送れるのは、その日の朝5時までです</p>' : '';
+    }
     const rec = S.hkSent[day] || { sent: 0, last: 0 };
     const rest = v.g - rec.sent;
     const undo = rec.last > 0 ? `<button type="button" class="link-btn hk-undo" data-hk-undo="${day}">送れていなかったら戻す</button>` : '';
@@ -1108,10 +1117,17 @@
     toast('ヘルスケアに送ります');
     location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(HK_NAME)}&input=text&text=${encodeURIComponent(String(n))}`;
   });
-  $('#hkToggle').addEventListener('change', () => {
-    localStorage.setItem(hkKey() + '.on', $('#hkToggle').checked ? '1' : '0');
-    if ($('#hkToggle').checked) $('#hkHowto').open = true;
+  $('#hkToggle').addEventListener('change', async () => {
+    const on = $('#hkToggle').checked;
+    localStorage.setItem(hkKey() + '.on', on ? '1' : '0');
+    if (on) $('#hkHowto').open = true;
+    if (S.user) S.user = { ...S.user, user_metadata: { ...(S.user.user_metadata || {}), hk_on: on } };
     renderAll();
+    try {
+      const { data, error } = await sb.auth.updateUser({ data: { hk_on: on } });
+      if (error) toast(msg(error));
+      else if (data && data.user) S.user = data.user;
+    } catch (e) { toast(msg(e)); }
   });
   function paintHk() {
     $('#hkToggle').checked = hkOn();
