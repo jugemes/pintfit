@@ -1076,13 +1076,9 @@
     return true;
   }
   const drinksOf = (g) => Math.round(g) / 10; // 10g = 1ドリンク（0.1 単位）
-  // 送れるのは「今日」の分だけ（ヘルスケアには送った時刻で記録されるため、過去の日を送ると日付がずれる）
+  // 過去の日も送れる。ヘルスケアにはその日の最後の一杯の時刻で記録する（日時はショートカットの入力で渡す）
   function hkBoxHtml(day, v) {
-    if (!hkOn() || !v || !(v.g > 0)) return '';
-    if (day !== todayKey()) {
-      return day === addDays(todayKey(), -1) && !S.hkSent[day]
-        ? '<p class="hint hk-late">ヘルスケアに送れるのは、その日の朝5時までです</p>' : '';
-    }
+    if (!hkOn() || !v || !(v.g > 0) || day > todayKey()) return '';
     const rec = S.hkSent[day] || { sent: 0, last: 0 };
     const rest = v.g - rec.sent;
     const undo = rec.last > 0 ? `<button type="button" class="link-btn hk-undo" data-hk-undo="${day}">送れていなかったら戻す</button>` : '';
@@ -1110,12 +1106,15 @@
     const n = drinksOf(rest);
     if (!(n >= 0.1)) return;
     b.disabled = true;
-    // ショートカットはクリップボードの数字を読む（入力としても渡しておく）
-    try { await navigator.clipboard.writeText(String(n)); } catch (_) { /* 入力の方で渡る */ }
+    // 量はクリップボード、日時はショートカットの入力で渡す
+    try { await navigator.clipboard.writeText(String(n)); } catch (_) { toast('コピーできませんでした'); b.disabled = false; return; }
+    const last = new Date(Math.max(...v.items.map((r) => r._d.getTime())));
+    const p2 = (x) => String(x).padStart(2, '0');
+    const when = `${last.getFullYear()}/${p2(last.getMonth() + 1)}/${p2(last.getDate())} ${p2(last.getHours())}:${p2(last.getMinutes())}`;
     // 先に「送った」と保存できたときだけ送る（保存できないと、別の端末から二重に送れてしまうため）
     if (!(await hkSave(day, { sent: rec.sent + rest, last: rest }))) { b.disabled = false; return; }
     toast('ヘルスケアに送ります');
-    location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(HK_NAME)}&input=text&text=${encodeURIComponent(String(n))}`;
+    location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(HK_NAME)}&input=text&text=${encodeURIComponent(when)}`;
   });
   $('#hkToggle').addEventListener('change', async () => {
     const on = $('#hkToggle').checked;
