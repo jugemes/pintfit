@@ -164,6 +164,7 @@
     if (/webauthn_challenge_(expired|not_found)/i.test(m)) return '時間切れです。もう一度お試しください';
     if (/webauthn_verification_failed|SecurityError|RP ID|relying party/i.test(m)) return 'パスキーを確かめられませんでした（Supabase のパスキー設定の URL を確認してください）';
     if (/too_many_passkeys/i.test(m)) return '登録できるパスキーの数を超えています。使っていないものを削除してください';
+    if (/invalid input syntax for type integer/i.test(m)) return '0.5杯を保存するには、Supabase で6回目の SQL を実行してください';
     if (/Invalid login credentials/i.test(m)) return 'メールアドレスかパスワードが違います';
     if (/already registered|already been registered|already exists/i.test(m)) return 'このメールアドレスは登録済みです。ログインしてください';
     if (/at least 6|Password should/i.test(m)) return 'パスワードは6文字以上にしてください';
@@ -515,7 +516,7 @@
       const items = v.items.slice().sort(byTime);
       html += items.map((r) => `<button type="button" class="entry" data-drink="${esc(r.id)}">`
         + `<span class="entry-time">${timeLabel(r._d)}</span>`
-        + `<span class="entry-main"><b>${esc(r.kind)}　${fmtMl(r.volume_ml)}${r.cups > 1 ? ' × ' + r.cups : ''}</b>`
+        + `<span class="entry-main"><b>${esc(r.kind)}　${fmtMl(r.volume_ml)}${r.cups !== 1 ? ' × ' + r.cups : ''}</b>`
         + `<small>${esc([r.place, r.note].filter(Boolean).join(' ／ ') || r.abv + '%')}</small></span>`
         + `<span class="entry-g">${fmtG(alc(r))}</span></button>`).join('');
     }
@@ -558,6 +559,7 @@
       + '<div class="line-top">'
       + `<select data-f="kind" aria-label="お酒の種類">${kindOpts}</select>`
       + `<div class="stepper"><button type="button" data-step="-1" aria-label="減らす">−</button><output>${ln.cups}</output><button type="button" data-step="1" aria-label="増やす">＋</button></div>`
+      + `<button type="button" class="half-btn" data-half aria-label="半分" aria-pressed="${ln.cups % 1 ? 'true' : 'false'}">½</button>`
       + (editable ? '<button type="button" class="line-del" data-del aria-label="このお酒を消す">×</button>' : '')
       + '</div><div class="line-bottom">'
       + `<select data-f="size" aria-label="1杯の量">${sizeOpts}</select>`
@@ -643,9 +645,13 @@
     const { sh, ln, lineEl } = where(t);
     if (!sh) return;
     const step = t.closest('[data-step]');
-    if (step && ln) {
-      ln.cups = Math.max(1, Math.min(99, ln.cups + Number(step.dataset.step)));
+    const half = t.closest('[data-half]');
+    if ((step || half) && ln) {
+      // 杯数は 0.5 刻み（瓶を分けたときなど）。「½」で半端の 0.5 を付け外しする
+      if (step) ln.cups = Math.max(0.5, Math.min(99, ln.cups + Number(step.dataset.step)));
+      else ln.cups = ln.cups % 1 ? (ln.cups === 0.5 ? 1 : ln.cups - 0.5) : Math.min(99, ln.cups + 0.5);
       lineEl.querySelector('output').textContent = ln.cups;
+      lineEl.querySelector('[data-half]').setAttribute('aria-pressed', ln.cups % 1 ? 'true' : 'false');
       calcDrink();
     } else if (t.closest('[data-del]') && ln) {
       sh.lines.splice(sh.lines.indexOf(ln), 1);

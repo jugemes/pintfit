@@ -650,3 +650,8 @@ details.howto summary { font-weight: 700; cursor: pointer; min-height: 40px; dis
 #a2hsInstall { margin-bottom: 14px; }
 .a2hs-done { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: #e6efd9; color: #3d5520; font-weight: 700; font-size: 14px; }
 .hk-undo { display: block; margin: 6px auto 0; font-size: 13px; color: var(--muted); }
+.half-btn {
+  flex: none; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 10px;
+  background: #fff; color: var(--muted); font-size: 18px; font-weight: 700;
+}
+.half-btn[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }

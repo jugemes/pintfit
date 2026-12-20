@@ -315,3 +315,12 @@ create policy "health_sent_update_own" on public.health_sent for update to authe
 create policy "health_sent_delete_own" on public.health_sent for delete to authenticated using ((select auth.uid()) = user_id);
 create policy "health_sent_mfa" on public.health_sent as restrictive for all to authenticated using (public.mfa_ok()) with check (public.mfa_ok());
 grant select, insert, update, delete on public.health_sent to authenticated;
+
+-- =========================================================
+-- 追加（6回目）：杯数を 0.5 杯単位で入れられるようにする
+-- ここから下も、何度実行してもエラーになりません
+-- =========================================================
+alter table public.drinks drop constraint if exists drinks_cups_check;
+alter table public.drinks alter column cups type numeric(4,1);
+alter table public.drinks alter column cups set default 1;
+alter table public.drinks add constraint drinks_cups_check check (cups >= 0.5 and cups <= 99 and cups * 2 = trunc(cups * 2));
