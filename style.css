@@ -18,7 +18,7 @@
   --bar: #2a1b11;
   --blob: rgba(255, 255, 255, .55);
   --glass: rgba(255, 252, 247, .94);
-  color-scheme: light dark;
+  color-scheme: light;
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
 }
@@ -720,39 +720,48 @@ details.howto summary { font-weight: 700; cursor: pointer; min-height: 40px; dis
 #mfaList .pk-row small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
 #icedBox { margin-top: 12px; }
 
-/* ---------- ダークモード（端末の設定に合わせる） ---------- */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #15100c;
-    --card: #211912;
-    --field: #2a2018;
-    --ink: #f2e6d2;
-    --muted: #a8927a;
-    --line: #3e3126;
-    --hair: rgba(242, 230, 210, .10);
-    --shadow: 0 1px 0 rgba(0, 0, 0, .35);
-    --shadow-lg: 0 2px 10px rgba(0, 0, 0, .45);
-    --amber-deep: #e5a54c;
-    --amber-soft: #5b4322;
-    --foam: #2a2018;
-    --brick: #e3866b;
-    --green: #a9c77f;
-    --bar: #0d0906;
-    --blob: rgba(255, 255, 255, .03);
-    --glass: rgba(33, 25, 18, .94);
-  }
-  .btn.primary, .fab, .line-mark, .day.win::after, .tier-B .tier-lbl, .tier-C .tier-lbl, .tier-D .tier-lbl,
-  .badge.B, .badge.C, .badge.D, .a2hs-title small { color: #2a1b11; }
-  .tier-D .tier-lbl, .badge.D { background: #b9a888; }
-  .tier-C .tier-lbl, .badge.C { background: #f0c86a; }
-  .tier-A .tier-lbl, .badge.A { color: #2a1b11; }
-  .wd.sat { color: #8fb4de; }
-  .week-dots .free i { background: #2f3a22; color: var(--green); }
-  .qr { background: #fff !important; }
-  .topbar .link-btn { color: #f7d98f; }
-  .stepper button { background: var(--field); }
-  .segbar .chip.on { color: #15100c; }
-  .seg-btn.on { background: var(--field); color: var(--ink); }
-  .toast { color: #15100c; }
-  img.auth-logo { box-shadow: 0 0 0 1px var(--line); border-radius: 16px; }
+/* ---------- 黒ビール（ダーク）：設定で選ぶ。html に data-theme="dark" が付く ---------- */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #120c08;
+  --card: #241911;
+  --field: #2f2218;
+  --ink: #f8eedd;
+  --muted: #cdb79c;
+  --line: #57452f;
+  --hair: rgba(248, 238, 221, .16);
+  --shadow: 0 0 0 1px rgba(248, 238, 221, .07);
+  --shadow-lg: 0 0 0 1px rgba(248, 238, 221, .08), 0 8px 24px rgba(0, 0, 0, .5);
+  --amber: #eba63c;
+  --amber-deep: #f0b45e;
+  --amber-soft: #6a4c24;
+  --foam: #2f2218;
+  --brick: #f08f73;
+  --green: #b5d48a;
+  --bar: #2c1d12;
+  --blob: rgba(255, 246, 224, .05);
+  --glass: rgba(36, 25, 17, .96);
 }
+[data-theme="dark"] body { -webkit-font-smoothing: antialiased; }
+[data-theme="dark"] .btn.primary, [data-theme="dark"] .fab, [data-theme="dark"] .line-mark, [data-theme="dark"] .day.win::after,
+[data-theme="dark"] .tier-A .tier-lbl, [data-theme="dark"] .tier-B .tier-lbl, [data-theme="dark"] .tier-C .tier-lbl, [data-theme="dark"] .tier-D .tier-lbl,
+[data-theme="dark"] .badge.A, [data-theme="dark"] .badge.B, [data-theme="dark"] .badge.C, [data-theme="dark"] .badge.D,
+[data-theme="dark"] .a2hs-title small { color: #22160d; }
+[data-theme="dark"] .tier-D .tier-lbl, [data-theme="dark"] .badge.D { background: #c9b796; }
+[data-theme="dark"] .tier-C .tier-lbl, [data-theme="dark"] .badge.C { background: #f3cf7a; }
+[data-theme="dark"] .wd.sat { color: #9cc0ea; }
+[data-theme="dark"] .wd.sun { color: #f39b86; }
+[data-theme="dark"] .week-dots .free i { background: #34421f; color: var(--green); }
+[data-theme="dark"] .qr { background: #fff !important; }
+[data-theme="dark"] .topbar .link-btn { color: #f7d98f; }
+[data-theme="dark"] .stepper button { background: var(--field); }
+[data-theme="dark"] .segbar .chip.on { background: var(--ink); color: #22160d; }
+[data-theme="dark"] .seg-btn.on { background: var(--field); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+[data-theme="dark"] .toast { color: #22160d; }
+[data-theme="dark"] img.auth-logo { box-shadow: 0 0 0 1px var(--line); border-radius: 16px; }
+[data-theme="dark"] .card, [data-theme="dark"] .health-card, [data-theme="dark"] .day-panel { border: 1px solid var(--line); }
+[data-theme="dark"] .h-row small, [data-theme="dark"] .hint, [data-theme="dark"] .meter p, [data-theme="dark"] .src { color: var(--muted); }
+[data-theme="dark"] .tabbar { border-top-color: var(--line); }
+[data-theme="dark"] .tab-btn { color: var(--muted); }
+.theme-seg { margin-bottom: 4px; }
+[data-theme="dark"] .day.has .dn { text-shadow: 0 0 2px #120c08, 0 0 6px rgba(18, 12, 8, .9); }

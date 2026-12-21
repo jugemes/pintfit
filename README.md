@@ -2,6 +2,8 @@
 
 飲んだお酒の記録（スマホ向け Web アプリ）。
 
+**公開 URL：https://jugemes.github.io/pintfit/**
+
 飲んだ量・時間・お店、休肝日と飲みすぎのリスク（厚生労働省のガイドライン）、二日酔いの傾向、体重・血圧・睡眠、お店のティア表。iPhone のヘルスケアへの記録（ショートカット経由）、CSV 書き出し、ダークモード。
 
 - 素の HTML / CSS / JavaScript ＋ Supabase（supabase-js v2 を CDN から読み込み）

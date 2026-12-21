@@ -350,6 +350,7 @@
     }
     const prev = S.user ? S.user.id : null;
     S.user = user;
+    themeFromAccount(user);
     showView('#mainView');
     if (prev !== user.id) {
       renderAll();
@@ -2121,6 +2122,41 @@
       $('#bodyMsg').textContent = msg(e);
     }
   });
+
+  // ---------- 見た目（ビール／黒ビール／端末に合わせる） ----------
+  const THEME_KEY = 'pintfit.theme';
+  const darkMq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  const themeNow = () => { try { return localStorage.getItem(THEME_KEY) || 'light'; } catch (_) { return 'light'; } };
+  function applyTheme(t) {
+    const dark = t === 'dark' || (t === 'auto' && darkMq && darkMq.matches);
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    $$('[data-theme-set]').forEach((b) => b.classList.toggle('on', b.dataset.themeSet === t));
+  }
+  if (darkMq) {
+    const onMq = () => { if (themeNow() === 'auto') applyTheme('auto'); };
+    if (darkMq.addEventListener) darkMq.addEventListener('change', onMq); else if (darkMq.addListener) darkMq.addListener(onMq);
+  }
+  // ほかの端末で選んだ見た目も引き継ぐ（この端末でまだ選んでいないとき）
+  function themeFromAccount(user) {
+    const t = user && user.user_metadata && user.user_metadata.theme;
+    let local = null;
+    try { local = localStorage.getItem(THEME_KEY); } catch (_) { /* なくてもよい */ }
+    if (!local && ['light', 'dark', 'auto'].includes(t)) {
+      try { localStorage.setItem(THEME_KEY, t); } catch (_) { /* なくてもよい */ }
+      applyTheme(t);
+    }
+  }
+  $('#themeSeg').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('[data-theme-set]');
+    if (!b) return;
+    const t = b.dataset.themeSet;
+    try { localStorage.setItem(THEME_KEY, t); } catch (_) { /* なくてもよい */ }
+    applyTheme(t);
+    if (S.user) {
+      try { await sb.auth.updateUser({ data: { theme: t } }); } catch (_) { /* 端末には保存済み */ }
+    }
+  });
+  applyTheme(themeNow());
 
   // ---------- CSV 書き出し ----------
   function downloadCsv(name, rows) {
