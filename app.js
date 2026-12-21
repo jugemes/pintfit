@@ -1096,7 +1096,8 @@
     const undo = rec.last > 0 ? `<button type="button" class="link-btn hk-undo" data-hk-undo="${day}">送れていなかったら戻す</button>` : '';
     if (drinksOf(rest) < 0.1) return `<div class="hk-box"><p>ヘルスケアに ${drinksOf(rec.sent)}ドリンク 送り済み</p>${undo}</div>`;
     return `<div class="hk-box">${rec.sent > 0 ? `<p>送り済み ${drinksOf(rec.sent)}ドリンク</p>` : ''}`
-      + `<button type="button" class="btn primary wide" data-hk="${day}">ヘルスケアに送る（${drinksOf(rest)}ドリンク）</button>${undo}</div>`;
+      + `<button type="button" class="btn primary wide" data-hk="${day}">ヘルスケアに送る（${drinksOf(rest)}ドリンク）</button>`
+      + `<p class="hk-unit">純アルコール10gで1ドリンク</p>${undo}</div>`;
   }
   document.addEventListener('click', async (ev) => {
     const u = ev.target.closest('[data-hk-undo]');
