@@ -9,20 +9,20 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Pintfit">
 <title>Pintfit</title>
-<meta name="description" content="飲んだ量・時間・お店をサクッと記録。休肝日や飲みすぎのリスク、二日酔いの傾向までわかる、飲酒と健康の記録アプリです。">
+<meta name="description" content="飲んだお酒の記録と、休肝日・二日酔いの振り返りに。">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Pintfit">
-<meta property="og:title" content="Pintfit｜飲酒と健康の記録アプリ">
-<meta property="og:description" content="飲んだ量・時間・お店をサクッと記録。休肝日や飲みすぎのリスク、二日酔いの傾向までわかる、飲酒と健康の記録アプリです。">
+<meta property="og:title" content="Pintfit">
+<meta property="og:description" content="飲んだお酒の記録と、休肝日・二日酔いの振り返りに。">
 <meta property="og:url" content="https://jugemes.github.io/pintfit/">
-<meta property="og:image" content="https://jugemes.github.io/pintfit/icons/og.png?v=2">
+<meta property="og:image" content="https://jugemes.github.io/pintfit/icons/og.png?v=3">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="manifest" href="manifest.json?v=2">
+<link rel="manifest" href="manifest.json?v=3">
 <link rel="icon" type="image/png" href="icons/icon-192.png?v=1">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=1">
-<link rel="stylesheet" href="style.css?v=28">
+<link rel="stylesheet" href="style.css?v=29">
 </head>
 <body>
 
@@ -31,7 +31,6 @@
   <div class="auth-card">
     <img src="icons/icon-192.png?v=1" alt="" class="auth-logo" width="72" height="72">
     <h1 class="brand">Pintfit</h1>
-    <p class="auth-lead">飲んだ一杯から、体のことまで</p>
     <div class="seg" role="tablist">
       <button type="button" class="seg-btn on" data-auth="login">ログイン</button>
       <button type="button" class="seg-btn" data-auth="signup">新規登録</button>
@@ -39,18 +38,17 @@
     <form id="authForm" autocomplete="on">
       <label class="field"><span>メールアドレス</span>
         <input type="email" id="authEmail" required autocomplete="email" inputmode="email"></label>
-      <label class="field"><span>パスワード（6文字以上）</span>
-        <input type="password" id="authPw" required minlength="6" autocomplete="current-password"></label>
+      <label class="field"><span>パスワード</span>
+        <input type="password" id="authPw" required minlength="6" autocomplete="current-password" placeholder="6文字以上"></label>
       <p id="authMsg" class="msg" role="alert"></p>
       <button type="submit" class="btn primary wide" id="authSubmit">ログイン</button>
     </form>
     <div id="passkeyLoginBox" class="passkey-login" hidden>
       <span class="or">または</span>
       <button type="button" class="btn wide" id="passkeyLogin">パスキーでログイン</button>
-      <p class="hint">顔や指紋でログイン。登録は「設定」から</p>
     </div>
   </div>
-  <button type="button" class="link-btn a2hs-link" data-a2hs-open hidden>ホーム画面に追加するには</button>
+  <button type="button" class="link-btn a2hs-link" data-a2hs-open hidden>ホーム画面に追加</button>
 </section>
 
 <!-- 二段階認証：確認コード -->
@@ -58,14 +56,14 @@
   <div class="auth-card">
     <img src="icons/icon-192.png?v=1" alt="" class="auth-logo" width="72" height="72">
     <h1 class="brand">Pintfit</h1>
-    <p class="auth-lead">認証アプリに表示されている6桁の確認コードを入れてください</p>
+    <p class="auth-lead">認証アプリの6桁のコード</p>
     <form id="mfaForm">
       <label class="field"><span>確認コード</span>
         <input type="text" id="mfaCode" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="123456"></label>
       <p id="mfaMsg" class="msg" role="alert"></p>
-      <button type="submit" class="btn primary wide" id="mfaSubmit">確認する</button>
+      <button type="submit" class="btn primary wide" id="mfaSubmit">次へ</button>
     </form>
-    <button type="button" class="link-btn" id="mfaLogout">ログアウトする</button>
+    <button type="button" class="link-btn" id="mfaLogout">ログアウト</button>
   </div>
 </section>
 
@@ -76,7 +74,7 @@
     <h2 class="sec-title" id="pubTitle">お店ティア表</h2>
     <p class="hint" id="pubLead"></p>
     <div id="pubBoard" class="tiers"></div>
-    <a class="btn primary wide pub-cta" href="./">Pintfit で自分の記録をはじめる</a>
+    <a class="btn primary wide pub-cta" href="./">Pintfit をはじめる</a>
   </main>
 </section>
 
@@ -89,9 +87,8 @@
 
   <main class="content">
     <div id="a2hsBanner" class="a2hs-banner" hidden>
-      <img src="icons/icon-192.png?v=1" alt="" width="40" height="40">
-      <p>ホーム画面に置くと、アプリみたいに開けます</p>
-      <button type="button" class="btn primary" data-a2hs-open>やり方</button>
+      <p>ホーム画面に追加できます</p>
+      <button type="button" class="link-btn" data-a2hs-open>方法</button>
       <button type="button" class="a2hs-x" id="a2hsClose" aria-label="閉じる">×</button>
     </div>
     <!-- カレンダー -->
@@ -129,11 +126,9 @@
     <section id="tab-shops" class="tab" hidden>
       <div id="pendingBox" hidden>
         <h2 class="sec-title">評価待ちのお店</h2>
-        <p class="hint">行ったけど、まだ★をつけていないお店</p>
         <div id="pendingList"></div>
       </div>
       <h2 class="sec-title">お店ティア表</h2>
-      <p class="hint">味・雰囲気・コスパの平均でランク付け</p>
       <div id="tierBoard" class="tiers"></div>
       <h2 class="sec-title">お店の一覧</h2>
       <div id="shopList"></div>
@@ -158,14 +153,14 @@
 <div id="drinkSheet" class="sheet-wrap" hidden>
   <form class="sheet" id="drinkForm">
     <div class="sheet-head">
-      <h3 id="drinkTitle">飲んだお酒を記録</h3>
+      <h3 id="drinkTitle">記録</h3>
       <button type="button" class="link-btn" data-close>閉じる</button>
     </div>
     <label class="field"><span>日付</span><input type="date" id="dDate" required></label>
-    <div class="field" id="hopField"><span>何軒行った？</span><div class="chips" id="hopChips"></div></div>
+    <div class="field" id="hopField"><span>軒数</span><div class="chips segbar" id="hopChips"></div></div>
     <div id="shopBlocks"></div>
     <datalist id="placeList"></datalist>
-    <label class="field"><span>メモ</span><input type="text" id="dNote" maxlength="200" placeholder="銘柄・一緒にいた人など"></label>
+    <label class="field"><span>メモ</span><input type="text" id="dNote" maxlength="200" placeholder="銘柄など"></label>
     <p class="calc" id="dCalc"></p>
     <p id="drinkMsg" class="msg" role="alert"></p>
     <div class="sheet-actions">
@@ -184,7 +179,7 @@
     </div>
     <label class="field"><span>店名</span><input type="text" id="sName" required maxlength="80"></label>
     <label class="field"><span>エリア</span><input type="text" id="sArea" maxlength="60" placeholder="例：渋谷"></label>
-    <div class="field"><span>味（お酒・料理）</span><div class="stars" data-score="taste"></div></div>
+    <div class="field"><span>味</span><div class="stars" data-score="taste"></div></div>
     <div class="field"><span>雰囲気</span><div class="stars" data-score="vibe"></div></div>
     <div class="field"><span>コスパ</span><div class="stars" data-score="value"></div></div>
     <label class="field"><span>ひとこと</span><input type="text" id="sComment" maxlength="200"></label>
@@ -192,7 +187,7 @@
     <p id="shopMsg" class="msg" role="alert"></p>
     <div class="sheet-actions">
       <button type="button" class="btn danger" id="shopDelete" hidden>削除</button>
-      <button type="submit" class="btn primary" id="shopSave">保存する</button>
+      <button type="submit" class="btn primary" id="shopSave">保存</button>
     </div>
     <div id="shopHistory" class="history" hidden></div>
   </form>
@@ -208,10 +203,9 @@
     <p class="hint" id="setEmail"></p>
 
     <section class="set-sec">
-      <h4>友達に紹介する</h4>
-      <p class="hint">あなたの記録は相手には見えません</p>
-      <label class="switch" id="inviteTierBox" hidden><input type="checkbox" id="inviteTier" checked><span>公開中の自分のティア表も添える</span></label>
-      <button type="button" class="btn primary wide" id="inviteShare">友達に紹介する</button>
+      <h4>友達に紹介</h4>
+      <label class="switch" id="inviteTierBox" hidden><input type="checkbox" id="inviteTier" checked><span>自分のティア表も送る</span></label>
+      <button type="button" class="btn primary wide" id="inviteShare">紹介する</button>
       <div class="row2">
         <a class="btn link-as-btn line-btn" id="inviteLine" target="_blank" rel="noopener">LINEで送る</a>
         <button type="button" class="btn" id="inviteCopy">紹介文をコピー</button>
@@ -219,58 +213,57 @@
     </section>
 
     <section class="set-sec">
-      <h4>ヘルスケア連携（iPhone）</h4>
-      <p class="hint">飲んだ量を iPhone の「ヘルスケア」に記録します。「ショートカット」アプリを使います</p>
-      <label class="switch"><input type="checkbox" id="hkToggle"><span>ヘルスケアに送るボタンを出す</span></label>
+      <h4>ヘルスケア</h4>
+      <label class="switch"><input type="checkbox" id="hkToggle"><span>ヘルスケアに送る</span></label>
       <details class="howto" id="hkHowto">
-        <summary>ショートカットの作り方</summary>
+        <summary>ショートカットの設定</summary>
         <ol class="steps">
           <li>「ショートカット」アプリを開き、右上の「＋」を押す</li>
           <li>いちばん上の名前の「⌄」→「名前を変更」で <b>Pintfit記録</b> にする</li>
           <li>「アクションを検索」で <b>クリップボードを取得</b> を追加</li>
           <li>続けて <b>ヘルスケアサンプルを記録</b> を追加</li>
-          <li>種類を <b>飲酒量</b> にし、値の欄をタップして <b>クリップボード</b> を選ぶ（単位は「件」のままでOK）</li>
+          <li>種類を <b>飲酒量</b> にし、値の欄をタップして <b>クリップボード</b> を選ぶ。単位は「件」のまま</li>
           <li>日付の「オプション」をタップして <b>ショートカットの入力</b> を選ぶ</li>
           <li>右上の「完了」で保存</li>
-          <li>Pintfit で「ヘルスケアに送る」を押す。初回はヘルスケアへの書き込みとペーストを「許可」する</li>
+          <li>初めて送るときは、ヘルスケアへの書き込みとペーストを許可</li>
         </ol>
-        <p class="hint">ショートカットアプリから直接実行すると二重に記録されます。送るのは Pintfit のボタンからだけにしてください</p>
-        <p class="hint">ヘルスケアの「杯」は純アルコール10gで1杯です。ビール中ジョッキ1杯なら約1.4杯になります</p>
+        <p class="hint">ショートカットを直接実行すると二重に記録されます</p>
+        <p class="hint">純アルコール10gで1杯。中ジョッキなら約1.4杯</p>
       </details>
-      <p class="hint" id="hkNotIos" hidden>iPhone のみ対応です</p>
+      <p class="hint" id="hkNotIos" hidden>iPhone のみ</p>
     </section>
 
     <section class="set-sec">
       <h4>ホーム画面に追加</h4>
       <p class="hint" id="a2hsState"></p>
-      <button type="button" class="btn wide" data-a2hs-open>やり方を見る</button>
+      <button type="button" class="btn wide" data-a2hs-open>方法を見る</button>
     </section>
 
     <section class="set-sec">
       <h4>ティア表の公開</h4>
-      <p class="hint">公開されるのは店名・エリア・点数だけ。飲んだ量やひとことは出ません</p>
+      <p class="hint">公開されるのは店名・エリア・点数のみ</p>
       <label class="field"><span>表示名</span><input type="text" id="pubName" maxlength="30" placeholder="名無しの酒呑み"></label>
       <label class="switch"><input type="checkbox" id="pubToggle"><span>ティア表を公開する</span></label>
       <div id="pubLinkBox" hidden>
         <label class="field"><span>公開URL</span><input type="text" id="pubLink" readonly></label>
         <div class="row2">
           <button type="button" class="btn" id="pubCopy">URLをコピー</button>
-          <a class="btn link-as-btn" id="pubOpen" target="_blank" rel="noopener">開いてみる</a>
+          <a class="btn link-as-btn" id="pubOpen" target="_blank" rel="noopener">開く</a>
         </div>
       </div>
       <p id="pubMsg" class="msg" role="alert"></p>
-      <button type="button" class="btn primary wide" id="pubSave">公開設定を保存</button>
+      <button type="button" class="btn primary wide" id="pubSave">保存</button>
     </section>
 
     <section class="set-sec">
       <h4>二段階認証</h4>
-      <p class="hint" id="mfaStatus">確認しています…</p>
+      <p class="hint" id="mfaStatus">…</p>
       <div id="mfaEnrollBox" hidden>
-        <p class="hint">1. 認証アプリで下の QR コードを読み取る</p>
+        <p class="hint">1. 認証アプリで QR コードを読み取る</p>
         <div class="qr"><img id="mfaQr" alt="二段階認証の QR コード" width="180" height="180"></div>
         <a class="btn wide link-as-btn" id="mfaUri">認証アプリで開く</a>
-        <label class="field"><span>キー（手で入力するとき）</span><input type="text" id="mfaSecret" readonly></label>
-        <p class="hint">2. 表示された6桁のコードを入れる</p>
+        <label class="field"><span>手入力用のキー</span><input type="text" id="mfaSecret" readonly></label>
+        <p class="hint">2. 6桁のコードを入力</p>
         <label class="field"><span>確認コード</span><input type="text" id="mfaEnrollCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"></label>
       </div>
       <p id="mfaSetMsg" class="msg" role="alert"></p>
@@ -280,18 +273,16 @@
     <section class="set-sec">
       <h4>パスキー</h4>
       <div id="passkeyBox" hidden>
-        <p class="hint">この端末の顔認証・指紋でログインできるようにします</p>
         <div id="passkeyList"></div>
         <p id="passkeyMsg" class="msg" role="alert"></p>
-        <button type="button" class="btn primary wide" id="passkeyAdd">この端末でパスキーを登録</button>
+        <button type="button" class="btn primary wide" id="passkeyAdd">パスキーを追加</button>
       </div>
-      <p class="hint" id="passkeyNo" hidden>このブラウザはパスキーに対応していません。</p>
+      <p class="hint" id="passkeyNo" hidden>このブラウザでは使えません</p>
     </section>
 
     <section class="set-sec" id="adminSec" hidden>
       <h4>管理者</h4>
-      <p class="hint">利用状況と公開ティア表を確認できます</p>
-      <button type="button" class="btn primary wide" id="adminOpen">管理者メニューを開く</button>
+      <button type="button" class="btn primary wide" id="adminOpen">管理者メニュー</button>
     </section>
 
     <section class="set-sec">
@@ -307,7 +298,7 @@
       <h3>ホーム画面に追加</h3>
       <button type="button" class="link-btn" data-close>閉じる</button>
     </div>
-    <div class="chips a2hs-devs" id="a2hsDevs">
+    <div class="chips segbar a2hs-devs" id="a2hsDevs">
       <button type="button" class="chip" data-dev="iphone">iPhone</button>
       <button type="button" class="chip" data-dev="android">Android</button>
       <button type="button" class="chip" data-dev="pc">パソコン</button>
@@ -316,21 +307,20 @@
   </div>
 </div>
 
-<!-- 目標と体のこと -->
+<!-- プロフィール -->
 <div id="healthSheet" class="sheet-wrap" hidden>
   <div class="sheet">
     <div class="sheet-head">
-      <h3>目標と体のこと</h3>
+      <h3>プロフィール</h3>
       <button type="button" class="link-btn" data-close>閉じる</button>
     </div>
     <form id="healthForm" novalidate>
-      <p class="hint">あなたにしか見えません</p>
-      <label class="field"><span>性別（リスクの目安が変わります）</span>
-        <select id="hSex"><option value="">答えない</option><option value="male">男性</option><option value="female">女性</option></select></label>
+      <label class="field"><span>性別</span>
+        <select id="hSex"><option value="">未設定</option><option value="male">男性</option><option value="female">女性</option></select></label>
       <label class="field"><span>体重（kg）</span><input type="number" id="hWeight" min="20" max="300" step="0.1" inputmode="decimal" placeholder="例：65"></label>
-      <label class="field"><span>1週間の休肝日の目標</span><select id="hFree"><option value="0">0日</option><option value="1">1日</option><option value="2">2日</option><option value="3">3日</option><option value="4">4日</option><option value="5">5日</option><option value="6">6日</option><option value="7">7日</option></select></label>
+      <label class="field"><span>休肝日の目標（週）</span><select id="hFree"><option value="0">0日</option><option value="1">1日</option><option value="2">2日</option><option value="3">3日</option><option value="4">4日</option><option value="5">5日</option><option value="6">6日</option><option value="7">7日</option></select></label>
       <p id="healthMsg" class="msg" role="alert"></p>
-      <button type="submit" class="btn primary wide" id="healthSave">保存する</button>
+      <button type="submit" class="btn primary wide" id="healthSave">保存</button>
     </form>
   </div>
 </div>
@@ -342,15 +332,13 @@
       <h3>管理者メニュー</h3>
       <button type="button" class="link-btn" data-close>閉じる</button>
     </div>
-    <p class="msg warn" id="adminMfaWarn" hidden>管理者のアカウントは、設定の「二段階認証」をオンにしておくのがおすすめです。</p>
+    <p class="msg warn" id="adminMfaWarn" hidden>二段階認証がオフです</p>
     <h4 class="admin-h">利用状況</h4>
-    <p class="hint">人数と件数だけ。だれが何を飲んだかは見えません</p>
     <div class="stats-grid" id="adminStats"></div>
     <h4 class="admin-h">公開中のティア表</h4>
-    <p class="hint">ふさわしくないものは非公開に</p>
     <div id="adminTiers"></div>
     <p id="adminMsg" class="msg" role="alert"></p>
-    <button type="button" class="btn wide" id="adminReload">最新にする</button>
+    <button type="button" class="btn wide" id="adminReload">再読み込み</button>
   </div>
 </div>
 
@@ -358,6 +346,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=1"></script>
-<script src="app.js?v=41"></script>
+<script src="app.js?v=42"></script>
 </body>
 </html>

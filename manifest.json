@@ -1,7 +1,7 @@
 {
   "name": "Pintfit",
   "short_name": "Pintfit",
-  "description": "飲酒と健康の記録アプリ",
+  "description": "飲んだお酒の記録",
   "lang": "ja",
   "start_url": "./index.html",
   "scope": "./",
