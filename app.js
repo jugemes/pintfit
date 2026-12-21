@@ -50,8 +50,8 @@
   const KINDS = [
     { name: 'ビール', abv: 5, ml: 350 },
     { name: 'クラフトビール', abv: 6, ml: 350 },
-    { name: 'ハイボール', abv: 7, ml: 350 },
-    { name: 'サワー', abv: 5, ml: 350 },
+    { name: 'ハイボール', abv: 7, ml: 250 },
+    { name: 'サワー', abv: 5, ml: 250 },
     { name: '日本酒', abv: 15, ml: 180 },
     { name: 'ワイン', abv: 12, ml: 125 },
     { name: '焼酎', abv: 25, ml: 90 },
@@ -60,14 +60,19 @@
     { name: 'その他', abv: 5, ml: 200 },
   ];
   // お酒の種類ごとの量の選択肢（どれにも合わないときは「量を入力する」）
-  const JOCKEYS = [
-    { label: '小ジョッキ', ml: 250 },
-    { label: '中ジョッキ・缶', ml: 350 }, // 中ジョッキは器が約435mlでも、泡を除くと約350ml
-    { label: '中瓶・ロング缶', ml: 500 },
-    { label: '大ジョッキ', ml: 600 },
-    { label: 'メガジョッキ', ml: 800 },
-    { label: 'ウルトラメガジョッキ', ml: 1000 },
+  // ハイボール・サワーはお店では氷が入るので、ジョッキは氷を除いた中身の量
+  const ICED = [
+    { label: '小ジョッキ', ml: 180 },
+    { label: '中ジョッキ', ml: 250 },
+    { label: '大ジョッキ', ml: 400 },
+    { label: 'メガジョッキ', ml: 550 },
+    { label: 'ウルトラメガジョッキ', ml: 700 },
+    { label: '缶', ml: 350 },
+    { label: 'ロング缶', ml: 500 },
   ];
+  // 氷の分を引く前（2026/12/21 より前）に入れた記録の量 → 今の選択肢
+  const ICED_SINCE = '2026-12-21';
+  const ICED_OLD = { 250: 180, 350: 250, 600: 400, 800: 550, 1000: 700 };
   const SIZES_BY_KIND = {
     'ビール': [
       { label: '小ジョッキ', ml: 250 },
@@ -85,8 +90,8 @@
       { label: '缶・ボトル', ml: 350 },
       { label: 'パイント', ml: 568 },
     ],
-    'ハイボール': JOCKEYS,
-    'サワー': JOCKEYS,
+    'ハイボール': ICED,
+    'サワー': ICED,
     '日本酒': [
       { label: 'おちょこ', ml: 45 },
       { label: 'グラス', ml: 120 },
@@ -538,7 +543,8 @@
   function lineFor(kind) {
     const last = lastOfKind(kind);
     const preset = KINDS.find((k) => k.name === kind) || KINDS[0];
-    const ml = last ? last.volume_ml : preset.ml;
+    let ml = last ? last.volume_ml : preset.ml;
+    if (last && sizesFor(kind) === ICED && String(last.created_at || '') < ICED_SINCE && ICED_OLD[ml]) ml = ICED_OLD[ml];
     return { kind, ml, abv: last ? last.abv : preset.abv, cups: 1, custom: !sizesFor(kind).some((s) => s.ml === ml) };
   }
   function defaultLine() {
