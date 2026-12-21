@@ -140,6 +140,8 @@
     conditions: new Map(), // 飲んだ日 → 翌日の二日酔い（0〜3）
     hkSent: {}, // 飲んだ日 → ヘルスケアに送った量 { sent: g, last: 最後に送った g }
     hkRemote: false, // 送った量を Supabase に保存できるか
+    body: [], // 体の記録（日付順）
+    recovery: false, // パスワード再設定のリンクから開いたとき
     tab: 'cal',
     calY: now0.getFullYear(), calM: now0.getMonth(),
     sel: dayKeyOf(now0),
@@ -177,6 +179,10 @@
     if (/Email not confirmed/i.test(m)) return 'メールアドレスの確認が済んでいません';
     if (/rate limit|too many/i.test(m)) return 'しばらく待ってからお試しください';
     if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return '通信に失敗しました';
+    if (/body_logs/i.test(m)) return '体の記録を使うには、Supabase で7回目の SQL を実行してください';
+    if (/Could not find the function/i.test(m)) return 'Supabase で7回目の SQL を実行してください';
+    if (/should be different|same as the old/i.test(m)) return '今と同じパスワードです';
+    if (/mfa_required/i.test(m)) return '確認コードを入れてログインし直してから操作してください';
     if (/does not exist|Could not find the table|schema cache/i.test(m)) return 'データの保存先がまだ準備されていません（schema.sql を実行してください）';
     if (/Invalid TOTP|invalid code|code.*(expired|invalid)|mfa_verification_failed/i.test(m)) return '確認コードが違うか、時間切れです。新しいコードを入れてください';
     if (/AAL2 required|aal2/i.test(m)) return 'いったんログアウトして、確認コードを入れてログインし直してから操作してください';
@@ -199,6 +205,7 @@
     $$('[data-auth]').forEach((x) => x.classList.toggle('on', x === b));
     $('#authSubmit').textContent = S.authMode === 'login' ? 'ログイン' : '登録してはじめる';
     $('#passkeyLoginBox').hidden = !PASSKEY_OK || S.authMode !== 'login';
+    $('#forgotBtn').hidden = S.authMode !== 'login';
     $('#authPw').autocomplete = S.authMode === 'login' ? 'current-password' : 'new-password';
     $('#authMsg').textContent = '';
   }));
@@ -234,25 +241,86 @@
     }
   });
 
+  $('#forgotBtn').addEventListener('click', async () => {
+    const m = $('#authMsg');
+    const email = $('#authEmail').value.trim();
+    m.className = 'msg';
+    if (!email) { m.textContent = 'メールアドレスを入れてから押してください'; $('#authEmail').focus(); return; }
+    $('#forgotBtn').disabled = true;
+    try {
+      const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: APP_URL });
+      if (error) throw error;
+      m.className = 'msg ok';
+      m.textContent = '再設定のメールを送りました。メールのリンクから開いてください';
+    } catch (e) {
+      m.textContent = msg(e);
+    } finally {
+      $('#forgotBtn').disabled = false;
+    }
+  });
+
+  // メールのリンクから開いたとき：新しいパスワードを決める
+  async function verifyAnyFactor(code) {
+    const { data, error } = await sb.auth.mfa.listFactors();
+    if (error) throw error;
+    const all = (data.all || data.totp || []).filter((f) => (f.factor_type === 'totp' || !f.factor_type) && f.status === 'verified');
+    if (!all.length) throw new Error('二段階認証の設定が見つかりません');
+    // 予備の認証アプリも登録できるので、どれか1つで合えば通す
+    let last = null;
+    for (const f of all) {
+      const res = await sb.auth.mfa.challengeAndVerify({ factorId: f.id, code });
+      if (!res.error) return;
+      last = res.error;
+    }
+    throw last;
+  }
+  $('#resetForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const m = $('#resetMsg');
+    const btn = $('#resetSubmit');
+    m.className = 'msg'; m.textContent = '';
+    const pw = $('#resetPw').value;
+    if (pw.length < 6) { m.textContent = 'パスワードは6文字以上にしてください'; return; }
+    btn.disabled = true;
+    try {
+      if (!$('#resetCodeBox').hidden) {
+        const code = $('#resetCode').value.trim();
+        if (!/^\d{6}$/.test(code)) { m.textContent = '6桁のコードを入れてください'; return; }
+        await verifyAnyFactor(code);
+      }
+      const { data, error } = await sb.auth.updateUser({ password: pw });
+      if (error) throw error;
+      S.recovery = false;
+      $('#resetPw').value = ''; $('#resetCode').value = '';
+      toast('パスワードを変更しました');
+      setUser(data.user);
+    } catch (e) {
+      m.textContent = msg(e);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   $('#logoutBtn').addEventListener('click', async () => {
     if (!confirm('ログアウトしますか？')) return;
     await sb.auth.signOut();
   });
 
-  sb.auth.onAuthStateChange((_event, session) => {
+  sb.auth.onAuthStateChange((event, session) => {
     if (PUBLIC_TOKEN) return;
+    if (event === 'PASSWORD_RECOVERY') S.recovery = true;
     // コールバック内で直接 Supabase を呼ぶと固まることがあるため、少し後で処理する
     setTimeout(() => setUser(session ? session.user : null), 0);
   });
 
   function showView(id) {
-    ['#authView', '#mfaView', '#mainView', '#publicView'].forEach((v) => { $(v).hidden = v !== id; });
+    ['#authView', '#mfaView', '#mainView', '#publicView', '#resetView'].forEach((v) => { $(v).hidden = v !== id; });
   }
 
   async function setUser(user) {
     if (!user) {
       S.user = null;
-      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false; S.conditions = new Map(); S.hkSent = {}; S.hkRemote = false;
+      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false; S.conditions = new Map(); S.hkSent = {}; S.hkRemote = false; S.body = [];
       $('#authPw').value = '';
       closeSheets();
       showView('#authView');
@@ -264,6 +332,13 @@
       const { data } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
       needCode = !!data && data.nextLevel === 'aal2' && data.currentLevel !== 'aal2';
     } catch (_) { /* 確認できないときは通常どおり */ }
+    if (S.recovery) {
+      closeSheets();
+      showView('#resetView');
+      $('#resetCodeBox').hidden = !needCode;
+      $('#resetMsg').textContent = '';
+      return;
+    }
     if (needCode) {
       S.user = null;
       closeSheets();
@@ -289,13 +364,7 @@
     m.textContent = '';
     btn.disabled = true;
     try {
-      const { data, error } = await sb.auth.mfa.listFactors();
-      if (error) throw error;
-      const all = (data.all || data.totp || []).filter((f) => f.factor_type === 'totp' || !f.factor_type);
-      const factor = all.find((f) => f.status === 'verified');
-      if (!factor) throw new Error('二段階認証の設定が見つかりません');
-      const res = await sb.auth.mfa.challengeAndVerify({ factorId: factor.id, code: $('#mfaCode').value.trim() });
-      if (res.error) throw res.error;
+      await verifyAnyFactor($('#mfaCode').value.trim());
       const { data: sess } = await sb.auth.getSession();
       setUser(sess.session ? sess.session.user : null);
     } catch (e) {
@@ -356,6 +425,7 @@
       S.hkRemote = false;
       S.hkSent = hkLocal();
     }
+    try { S.body = await fetchAll('body_logs', 'day'); } catch (_) { S.body = []; }
     try {
       const { data, error } = await sb.from('profiles').select('*').maybeSingle();
       S.profile = error ? null : data;
@@ -544,7 +614,7 @@
     const last = lastOfKind(kind);
     const preset = KINDS.find((k) => k.name === kind) || KINDS[0];
     let ml = last ? last.volume_ml : preset.ml;
-    if (last && sizesFor(kind) === ICED && String(last.created_at || '') < ICED_SINCE && ICED_OLD[ml]) ml = ICED_OLD[ml];
+    if (last && !prof().iced_fixed_at && sizesFor(kind) === ICED && String(last.created_at || '') < ICED_SINCE && ICED_OLD[ml]) ml = ICED_OLD[ml];
     return { kind, ml, abv: last ? last.abv : preset.abv, cups: 1, custom: !sizesFor(kind).some((s) => s.ml === ml) };
   }
   function defaultLine() {
@@ -844,6 +914,11 @@
   const DEFAULT_FREE_DAYS = 2;
   const HANG = ['なし', '軽い', 'つらい', 'ひどい'];
   const prof = () => S.profile || {};
+  // 体重は「体の記録」のいちばん新しいものを使う（なければプロフィール）
+  function weightNow() {
+    for (let i = S.body.length - 1; i >= 0; i--) if (S.body[i].weight_kg != null) return Number(S.body[i].weight_kg);
+    return prof().weight_kg ? Number(prof().weight_kg) : null;
+  }
   const riskG = () => RISK_G[prof().sex] || RISK_G.female;
   const freeGoal = () => (prof().goal_free_days != null ? Number(prof().goal_free_days) : DEFAULT_FREE_DAYS);
   const addDays = (key, n) => { const d = parseYmd(key); return ymd(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
@@ -869,7 +944,7 @@
 
   // 体からアルコールが抜ける目安（1時間に 体重1kgあたり 約0.1g 分解するとして計算）
   function clearTime(v) {
-    const w = Number(prof().weight_kg);
+    const w = weightNow();
     if (!w || !v || !v.items.length) return null;
     const rate = w * 0.1;
     const items = v.items.slice().sort(byTime);
@@ -926,14 +1001,14 @@
     const lastDay = drankDays[drankDays.length - 1];
     if (lastDay && lastDay >= addDays(today, -1)) {
       const v = map.get(lastDay);
-      if (!p.weight_kg) {
+      if (!weightNow()) {
         html += '<div class="card health-card"><div class="h-row"><span>アルコールが抜ける時刻</span><button type="button" class="link-btn" id="healthEdit2">体重を入力</button></div></div>';
       } else {
         const end = clearTime(v);
         if (end && end > new Date()) {
           const ed = ymd(end) === ymd(new Date()) ? '今日' : `${end.getMonth() + 1}/${end.getDate()}`;
           html += '<div class="card health-card">'
-            + `<div class="h-row"><span>アルコールが抜ける時刻</span><b>${ed} ${hm(end)}ごろ</b><small>${mdk(lastDay)} ${fmtG(v.g)}・体重 ${Number(p.weight_kg)}kg から計算</small></div>`
+            + `<div class="h-row"><span>アルコールが抜ける時刻</span><b>${ed} ${hm(end)}ごろ</b><small>${mdk(lastDay)} ${fmtG(v.g)}・体重 ${weightNow()}kg から計算</small></div>`
             + '<p class="h-note">個人差があります。運転の判断には使わないでください</p></div>';
         }
       }
@@ -997,6 +1072,8 @@
     }
     html += '</div>';
 
+    html += bodySectionHtml(map);
+
     // 週ごとの推移
     const weeks = [];
     for (let i = 7; i >= 0; i--) {
@@ -1017,6 +1094,9 @@
   }
   $('#healthBody').addEventListener('click', (ev) => {
     if (ev.target.closest('#healthEdit, #healthEdit2')) openHealth();
+    if (ev.target.closest('#bodyAdd')) openBody(todayKey());
+    const bd = ev.target.closest('[data-body]');
+    if (bd) openBody(bd.dataset.body);
   });
   function openHealth() {
     const p = prof();
@@ -1717,6 +1797,8 @@
     refreshPasskeys();
     $('#adminSec').hidden = !S.isAdmin;
     paintHk();
+    paintIced();
+    $('#pwNew').value = ''; $('#pwMsg').textContent = '';
     showSheet('#settingsSheet');
   }
 
@@ -1850,22 +1932,68 @@
     $('#mfaSetMsg').className = 'msg';
     $('#mfaSetMsg').textContent = '';
     $('#mfaBtn').hidden = true;
-    $('#mfaStatus').textContent = '確認しています…';
+    $('#mfaAdd').hidden = true;
+    $('#mfaList').innerHTML = '';
+    $('#mfaStatus').textContent = '…';
     try {
       const { data, error } = await sb.auth.mfa.listFactors();
       if (error) throw error;
       const all = (data.all || data.totp || []).filter((f) => f.factor_type === 'totp' || !f.factor_type);
-      S.mfaFactor = all.find((f) => f.status === 'verified') || null;
-      $('#mfaStatus').textContent = S.mfaFactor
-        ? 'オン'
-        : 'オフ';
-      $('#mfaBtn').textContent = S.mfaFactor ? '二段階認証をオフにする' : '二段階認証を有効にする';
-      $('#mfaBtn').className = S.mfaFactor ? 'btn danger wide' : 'btn primary wide';
+      S.mfaFactors = all.filter((f) => f.status === 'verified').sort((x, y) => String(x.created_at).localeCompare(String(y.created_at)));
+      const n = S.mfaFactors.length;
+      $('#mfaStatus').textContent = n ? 'オン' : 'オフ';
+      $('#mfaList').innerHTML = n > 1 ? S.mfaFactors.map((f, i) => `<div class="pk-row"><span>${i === 0 ? '認証アプリ' : `予備 ${i}`}<small>${f.created_at ? mdOf(new Date(f.created_at)) + ' 登録' : ''}</small></span>`
+        + `<button type="button" class="link-btn" data-mfa-del="${esc(f.id)}">削除</button></div>`).join('') : '';
+      $('#mfaAdd').hidden = !n || n >= 3;
+      $('#mfaBtn').textContent = n ? '二段階認証をオフにする' : '二段階認証を有効にする';
+      $('#mfaBtn').className = n ? 'btn danger wide' : 'btn primary wide';
       $('#mfaBtn').hidden = false;
     } catch (e) {
       $('#mfaStatus').textContent = msg(e);
     }
   }
+
+  async function startEnroll(backup) {
+    // 途中でやめた設定を片づけてから、新しく QR コードを出す
+    const { data: list } = await sb.auth.mfa.listFactors();
+    const stale = ((list && list.all) || []).filter((f) => f.status !== 'verified');
+    for (const f of stale) await sb.auth.mfa.unenroll({ factorId: f.id });
+    const { data, error } = await sb.auth.mfa.enroll({ factorType: 'totp', issuer: 'Pintfit', friendlyName: `Pintfit ${backup ? '予備 ' : ''}${Date.now()}` });
+    if (error) throw error;
+    S.mfaEnroll = data;
+    S.mfaBackup = backup;
+    // QR コードは SVG の文字のまま届くことがあるので、画像として安全な形に直す
+    const qr = (data.totp.qr_code || '').replace(/^data:image\/svg\+xml;(charset=)?utf-?8,/i, '');
+    $('#mfaQr').src = qr.startsWith('data:') ? qr : 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qr);
+    $('#mfaSecret').value = data.totp.secret || '';
+    $('#mfaUri').href = data.totp.uri || '#';
+    $('#mfaEnrollCode').value = '';
+    $('#mfaEnrollBox').hidden = false;
+    $('#mfaAdd').hidden = true;
+    $('#mfaBtn').textContent = backup ? '確認して追加' : '確認して有効にする';
+    $('#mfaBtn').className = 'btn primary wide';
+  }
+
+  $('#mfaAdd').addEventListener('click', async () => {
+    const m = $('#mfaSetMsg');
+    m.className = 'msg'; m.textContent = '';
+    $('#mfaAdd').disabled = true;
+    try { await startEnroll(true); } catch (e) { m.textContent = msg(e); } finally { $('#mfaAdd').disabled = false; }
+  });
+
+  $('#mfaList').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('[data-mfa-del]');
+    if (!b) return;
+    if (!confirm('この認証アプリを削除しますか？')) return;
+    try {
+      const { error } = await sb.auth.mfa.unenroll({ factorId: b.dataset.mfaDel });
+      if (error) throw error;
+      await refreshMfa();
+      toast('削除しました');
+    } catch (e) {
+      $('#mfaSetMsg').textContent = msg(e);
+    }
+  });
 
   $('#mfaBtn').addEventListener('click', async () => {
     const m = $('#mfaSetMsg');
@@ -1873,43 +2001,220 @@
     m.className = 'msg'; m.textContent = '';
     btn.disabled = true;
     try {
-      if (S.mfaFactor) {
-        // オフにする
-        if (!confirm('二段階認証をオフにしますか？')) return;
-        const { error } = await sb.auth.mfa.unenroll({ factorId: S.mfaFactor.id });
-        if (error) throw error;
-        await refreshMfa();
-        toast('二段階認証をオフにしました');
-      } else if (!S.mfaEnroll) {
-        // 1. 途中でやめた設定を片づけてから、新しく QR コードを出す
-        const { data: list } = await sb.auth.mfa.listFactors();
-        const stale = ((list && list.all) || []).filter((f) => f.status !== 'verified');
-        for (const f of stale) await sb.auth.mfa.unenroll({ factorId: f.id });
-        const { data, error } = await sb.auth.mfa.enroll({ factorType: 'totp', issuer: 'Pintfit', friendlyName: `Pintfit ${Date.now()}` });
-        if (error) throw error;
-        S.mfaEnroll = data;
-        // QR コードは SVG の文字のまま届くことがあるので、画像として安全な形に直す
-        const qr = (data.totp.qr_code || '').replace(/^data:image\/svg\+xml;(charset=)?utf-?8,/i, '');
-        $('#mfaQr').src = qr.startsWith('data:') ? qr : 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qr);
-        $('#mfaSecret').value = data.totp.secret || '';
-        $('#mfaUri').href = data.totp.uri || '#';
-        $('#mfaEnrollCode').value = '';
-        $('#mfaEnrollBox').hidden = false;
-        btn.textContent = '確認して有効にする';
-      } else {
-        // 2. 認証アプリのコードで確かめて、有効にする
+      if (S.mfaEnroll) {
+        // 認証アプリのコードで確かめて、有効にする
         const code = $('#mfaEnrollCode').value.trim();
-        if (!/^\d{6}$/.test(code)) { m.textContent = '6桁の確認コードを入れてください'; return; }
+        if (!/^\d{6}$/.test(code)) { m.textContent = '6桁のコードを入れてください'; return; }
         const { error } = await sb.auth.mfa.challengeAndVerify({ factorId: S.mfaEnroll.id, code });
         if (error) throw error;
+        const backup = S.mfaBackup;
         await refreshMfa();
         $('#mfaSetMsg').className = 'msg ok';
-        $('#mfaSetMsg').textContent = '二段階認証をオンにしました';
+        $('#mfaSetMsg').textContent = backup ? '予備の認証アプリを追加しました' : '二段階認証をオンにしました';
+      } else if (S.mfaFactors && S.mfaFactors.length) {
+        if (!confirm('二段階認証をオフにしますか？')) return;
+        for (const f of S.mfaFactors) {
+          const { error } = await sb.auth.mfa.unenroll({ factorId: f.id });
+          if (error) throw error;
+        }
+        await refreshMfa();
+        toast('二段階認証をオフにしました');
+      } else {
+        await startEnroll(false);
       }
     } catch (e) {
       m.textContent = msg(e);
     } finally {
       btn.disabled = false;
+    }
+  });
+
+  // ---------- 体の記録（体重・血圧・睡眠） ----------
+  // 睡眠は「その日の朝までの睡眠」。前の日に飲んだかどうかで比べる
+  function bodySectionHtml(map) {
+    let html = '<h2 class="sec-title">体の記録<button type="button" class="link-btn sec-act" id="bodyAdd">記録する</button></h2><div class="card health-card">';
+    if (!S.body.length) return html + '<p class="h-note">まだ記録がありません</p></div>';
+    const lastOf = (k) => { for (let i = S.body.length - 1; i >= 0; i--) if (S.body[i][k] != null) return S.body[i]; return null; };
+    const w = lastOf('weight_kg');
+    const bp = lastOf('bp_high');
+    const sl = lastOf('sleep_h');
+    if (w) {
+      const ws = S.body.filter((x) => x.weight_kg != null);
+      const prev = ws.length > 1 ? ws[ws.length - 2] : null;
+      const diff = prev ? Math.round((Number(w.weight_kg) - Number(prev.weight_kg)) * 10) / 10 : null;
+      html += `<div class="h-row"><span>体重</span><b>${Number(w.weight_kg)}kg</b><small>${mdk(w.day)}${diff != null ? `・前回から ${diff > 0 ? '+' : ''}${diff}kg` : ''}</small></div>`;
+    }
+    if (bp) html += `<div class="h-row"><span>血圧</span><b>${bp.bp_high}/${bp.bp_low != null ? bp.bp_low : '—'}</b><small>${mdk(bp.day)}</small></div>`;
+    if (sl) html += `<div class="h-row"><span>睡眠</span><b>${Number(sl.sleep_h)}時間</b><small>${mdk(sl.day)}</small></div>`;
+    const sleeps = S.body.filter((x) => x.sleep_h != null);
+    const after = sleeps.filter((x) => { const v = map.get(addDays(x.day, -1)); return v && v.g > 0; });
+    const notAfter = sleeps.filter((x) => !after.includes(x));
+    if (after.length && notAfter.length) {
+      const av = (a) => Math.round((a.reduce((t, x) => t + Number(x.sleep_h), 0) / a.length) * 10) / 10;
+      html += `<div class="h-row"><span>飲んだ翌朝の睡眠</span><b>${av(after)}時間</b><small>飲まなかった翌朝 ${av(notAfter)}時間</small></div>`;
+    }
+    html += '<div class="body-list">' + S.body.slice(-7).reverse().map((x) => `<button type="button" class="body-item" data-body="${x.day}"><span>${mdk(x.day)}</span>`
+      + `<small>${[x.weight_kg != null ? Number(x.weight_kg) + 'kg' : '', x.bp_high != null ? `${x.bp_high}/${x.bp_low != null ? x.bp_low : '—'}` : '', x.sleep_h != null ? Number(x.sleep_h) + '時間' : ''].filter(Boolean).join('・')}</small></button>`).join('') + '</div>';
+    return html + '</div>';
+  }
+  function openBody(day) {
+    const rec = S.body.find((x) => x.day === day);
+    $('#bDate').value = day;
+    $('#bWeight').value = rec && rec.weight_kg != null ? Number(rec.weight_kg) : '';
+    $('#bHigh').value = rec && rec.bp_high != null ? rec.bp_high : '';
+    $('#bLow').value = rec && rec.bp_low != null ? rec.bp_low : '';
+    $('#bSleep').value = rec && rec.sleep_h != null ? Number(rec.sleep_h) : '';
+    $('#bodyDelete').hidden = !rec;
+    $('#bodyMsg').textContent = '';
+    showSheet('#bodySheet');
+  }
+  $('#bDate').addEventListener('change', () => {
+    const day = $('#bDate').value;
+    if (S.body.some((x) => x.day === day)) openBody(day);
+    else $('#bodyDelete').hidden = true;
+  });
+  $('#bodyForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const m = $('#bodyMsg');
+    m.textContent = '';
+    const day = $('#bDate').value;
+    const num = (id) => { const t = $(id).value.trim(); return t === '' ? null : Number(t); };
+    const row = { weight_kg: num('#bWeight'), bp_high: num('#bHigh'), bp_low: num('#bLow'), sleep_h: num('#bSleep') };
+    if (!day) { m.textContent = '日付を入れてください'; return; }
+    if (Object.values(row).every((x) => x == null)) { m.textContent = 'どれか1つ入れてください'; return; }
+    if (row.weight_kg != null && !(row.weight_kg >= 20 && row.weight_kg <= 300)) { m.textContent = '体重は20〜300kgで入れてください'; return; }
+    if (row.bp_high != null && !(row.bp_high >= 50 && row.bp_high <= 300)) { m.textContent = '血圧の上は50〜300で入れてください'; return; }
+    if (row.bp_low != null && !(row.bp_low >= 30 && row.bp_low <= 200)) { m.textContent = '血圧の下は30〜200で入れてください'; return; }
+    if (row.sleep_h != null && !(row.sleep_h >= 0 && row.sleep_h <= 24)) { m.textContent = '睡眠は0〜24時間で入れてください'; return; }
+    if (row.weight_kg != null) row.weight_kg = Math.round(row.weight_kg * 10) / 10;
+    if (row.sleep_h != null) row.sleep_h = Math.round(row.sleep_h * 10) / 10;
+    if (row.bp_high != null) row.bp_high = Math.round(row.bp_high);
+    if (row.bp_low != null) row.bp_low = Math.round(row.bp_low);
+    const btn = $('#bodySave');
+    btn.disabled = true;
+    try {
+      const { data, error } = await sb.from('body_logs')
+        .upsert({ user_id: S.user.id, day, ...row, updated_at: new Date().toISOString() }, { onConflict: 'user_id,day' })
+        .select().single();
+      if (error) throw error;
+      S.body = S.body.filter((x) => x.day !== day).concat(data).sort((x, y) => x.day.localeCompare(y.day));
+      closeSheets();
+      renderAll();
+      toast('保存しました');
+    } catch (e) {
+      m.textContent = msg(e);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  $('#bodyDelete').addEventListener('click', async () => {
+    const day = $('#bDate').value;
+    if (!confirm(`${mdk(day)} の体の記録を削除しますか？`)) return;
+    try {
+      const { error } = await sb.from('body_logs').delete().eq('user_id', S.user.id).eq('day', day);
+      if (error) throw error;
+      S.body = S.body.filter((x) => x.day !== day);
+      closeSheets();
+      renderAll();
+      toast('削除しました');
+    } catch (e) {
+      $('#bodyMsg').textContent = msg(e);
+    }
+  });
+
+  // ---------- CSV 書き出し ----------
+  function downloadCsv(name, rows) {
+    const cell = (v) => {
+      const t = v == null ? '' : String(v);
+      return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+    };
+    const text = '\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+  const stamp = () => ymd(new Date()).replace(/-/g, '');
+  $('#csvDrinks').addEventListener('click', () => {
+    if (!S.drinks.length) { toast('記録がありません'); return; }
+    const rows = [['飲んだ日', '日時', '種類', '1杯の量(ml)', '杯数', '度数(%)', '純アルコール(g)', '場所', 'メモ']];
+    S.drinks.slice().sort(byTime).forEach((r) => {
+      const d = r._d;
+      rows.push([r._day, `${ymd(d)} ${hm(d)}`, r.kind, r.volume_ml, r.cups, r.abv, Math.round(alc(r) * 10) / 10, r.place || '', r.note || '']);
+    });
+    downloadCsv(`pintfit-drinks-${stamp()}.csv`, rows);
+  });
+  $('#csvBody').addEventListener('click', () => {
+    if (!S.body.length) { toast('記録がありません'); return; }
+    const rows = [['日付', '体重(kg)', '血圧 上', '血圧 下', '睡眠(時間)', '二日酔い']];
+    S.body.forEach((x) => {
+      const hv = S.conditions.get(addDays(x.day, -1));
+      rows.push([x.day, x.weight_kg, x.bp_high, x.bp_low, x.sleep_h, hv != null ? HANG[hv] : '']);
+    });
+    downloadCsv(`pintfit-body-${stamp()}.csv`, rows);
+  });
+
+  // ---------- ハイボール・サワーの量の直し（1回だけ） ----------
+  function icedTargets() {
+    return S.drinks.filter((r) => ICED_OLD[r.volume_ml] && (r.kind === 'ハイボール' || r.kind === 'サワー') && String(r.created_at || '') < ICED_SINCE);
+  }
+  function paintIced() {
+    const n = S.profile && !S.profile.iced_fixed_at ? icedTargets().length : 0;
+    $('#icedBox').hidden = !n;
+    $('#icedText').textContent = `ハイボール・サワー ${n}件が、氷を含めた量のままです。中ジョッキ 350→250ml、大ジョッキ 600→400ml のように直します（ロング缶 500ml はそのまま）`;
+  }
+  $('#icedFix').addEventListener('click', async () => {
+    const n = icedTargets().length;
+    if (!confirm(`ハイボール・サワー ${n}件の量を直しますか？\n直すのは1回だけです`)) return;
+    $('#icedFix').disabled = true;
+    try {
+      const { data, error } = await sb.rpc('fix_iced_volumes');
+      if (error) throw error;
+      toast(`${Number(data) || 0}件を直しました`);
+      await loadData();
+      paintIced();
+    } catch (e) {
+      toast(msg(e));
+    } finally {
+      $('#icedFix').disabled = false;
+    }
+  });
+
+  // ---------- パスワードの変更 ----------
+  $('#pwSave').addEventListener('click', async () => {
+    const m = $('#pwMsg');
+    m.className = 'msg'; m.textContent = '';
+    const pw = $('#pwNew').value;
+    if (pw.length < 6) { m.textContent = 'パスワードは6文字以上にしてください'; return; }
+    $('#pwSave').disabled = true;
+    try {
+      const { error } = await sb.auth.updateUser({ password: pw });
+      if (error) throw error;
+      $('#pwNew').value = '';
+      m.className = 'msg ok';
+      m.textContent = 'パスワードを変更しました';
+    } catch (e) {
+      m.textContent = msg(e);
+    } finally {
+      $('#pwSave').disabled = false;
+    }
+  });
+
+  // ---------- 退会 ----------
+  $('#deleteAccount').addEventListener('click', async () => {
+    if (!confirm('アカウントと、すべての記録を削除します。元には戻せません。')) return;
+    const typed = prompt('削除する場合は「削除」と入力してください');
+    if (typed == null) return;
+    if (typed.trim() !== '削除') { toast('削除しませんでした'); return; }
+    try {
+      const { error } = await sb.rpc('delete_my_account');
+      if (error) throw error;
+      try { localStorage.removeItem(hkKey() + '.sent'); localStorage.removeItem(hkKey() + '.on'); } catch (_) { /* なくてもよい */ }
+      await sb.auth.signOut();
+      toast('アカウントを削除しました');
+    } catch (e) {
+      toast(msg(e));
     }
   });
 

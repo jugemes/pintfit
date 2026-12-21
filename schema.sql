@@ -324,3 +324,71 @@ alter table public.drinks drop constraint if exists drinks_cups_check;
 alter table public.drinks alter column cups type numeric(4,1);
 alter table public.drinks alter column cups set default 1;
 alter table public.drinks add constraint drinks_cups_check check (cups >= 0.5 and cups <= 99 and cups * 2 = trunc(cups * 2));
+
+-- =========================================================
+-- 追加（7回目）：体の記録（体重・血圧・睡眠）、退会、ハイボール・サワーの量の直し
+-- ここから下も、何度実行してもエラーになりません
+-- =========================================================
+create table if not exists public.body_logs (
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  day         date not null,
+  weight_kg   numeric(4,1) check (weight_kg between 20 and 300),
+  bp_high     smallint check (bp_high between 50 and 300),
+  bp_low      smallint check (bp_low between 30 and 200),
+  sleep_h     numeric(3,1) check (sleep_h between 0 and 24),
+  updated_at  timestamptz not null default now(),
+  primary key (user_id, day)
+);
+alter table public.body_logs enable row level security;
+drop policy if exists "body_logs_select_own" on public.body_logs;
+drop policy if exists "body_logs_insert_own" on public.body_logs;
+drop policy if exists "body_logs_update_own" on public.body_logs;
+drop policy if exists "body_logs_delete_own" on public.body_logs;
+drop policy if exists "body_logs_mfa" on public.body_logs;
+create policy "body_logs_select_own" on public.body_logs for select to authenticated using ((select auth.uid()) = user_id);
+create policy "body_logs_insert_own" on public.body_logs for insert to authenticated with check ((select auth.uid()) = user_id);
+create policy "body_logs_update_own" on public.body_logs for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+create policy "body_logs_delete_own" on public.body_logs for delete to authenticated using ((select auth.uid()) = user_id);
+create policy "body_logs_mfa" on public.body_logs as restrictive for all to authenticated using (public.mfa_ok()) with check (public.mfa_ok());
+grant select, insert, update, delete on public.body_logs to authenticated;
+
+-- ハイボール・サワーの量を、氷を除いた中身の量に直す（1人1回だけ。2026/12/21 より前に入れた記録が対象）
+alter table public.profiles add column if not exists iced_fixed_at timestamptz;
+create or replace function public.fix_iced_volumes()
+returns integer
+language plpgsql security invoker set search_path = ''
+as $$
+declare n integer;
+begin
+  if auth.uid() is null then raise exception 'not_logged_in'; end if;
+  if exists (select 1 from public.profiles where user_id = auth.uid() and iced_fixed_at is not null) then
+    return 0;
+  end if;
+  update public.drinks
+     set volume_ml = case volume_ml when 250 then 180 when 350 then 250 when 600 then 400 when 800 then 550 when 1000 then 700 end
+   where user_id = auth.uid()
+     and kind in ('ハイボール', 'サワー')
+     and created_at < '2026-12-21'
+     and volume_ml in (250, 350, 600, 800, 1000);
+  get diagnostics n = row_count;
+  insert into public.profiles (user_id, iced_fixed_at) values (auth.uid(), now())
+  on conflict (user_id) do update set iced_fixed_at = now();
+  return n;
+end;
+$$;
+revoke all on function public.fix_iced_volumes() from public, anon;
+grant execute on function public.fix_iced_volumes() to authenticated;
+
+-- 退会：自分のアカウントと、すべての記録を消す
+create or replace function public.delete_my_account()
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if auth.uid() is null then raise exception 'not_logged_in'; end if;
+  if not public.mfa_ok() then raise exception 'mfa_required'; end if;
+  delete from auth.users where id = auth.uid();
+end;
+$$;
+revoke all on function public.delete_my_account() from public, anon;
+grant execute on function public.delete_my_account() to authenticated;

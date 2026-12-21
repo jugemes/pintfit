@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2a1b11">
+<meta name="color-scheme" content="light dark">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -15,21 +16,21 @@
 <meta property="og:title" content="Pintfit">
 <meta property="og:description" content="飲んだお酒の記録と、休肝日・二日酔いの振り返りに。">
 <meta property="og:url" content="https://jugemes.github.io/pintfit/">
-<meta property="og:image" content="https://jugemes.github.io/pintfit/icons/og.png?v=3">
+<meta property="og:image" content="https://jugemes.github.io/pintfit/icons/og.png?v=4">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="manifest.json?v=3">
-<link rel="icon" type="image/png" href="icons/icon-192.png?v=1">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=1">
-<link rel="stylesheet" href="style.css?v=29">
+<link rel="icon" type="image/png" href="icons/icon-192.png?v=2">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
+<link rel="stylesheet" href="style.css?v=30">
 </head>
 <body>
 
 <!-- ログイン画面 -->
 <section id="authView" class="auth" hidden>
   <div class="auth-card">
-    <img src="icons/icon-192.png?v=1" alt="" class="auth-logo" width="72" height="72">
+    <img src="icons/icon-192.png?v=2" alt="" class="auth-logo" width="72" height="72">
     <h1 class="brand">Pintfit</h1>
     <div class="seg" role="tablist">
       <button type="button" class="seg-btn on" data-auth="login">ログイン</button>
@@ -43,6 +44,7 @@
       <p id="authMsg" class="msg" role="alert"></p>
       <button type="submit" class="btn primary wide" id="authSubmit">ログイン</button>
     </form>
+    <button type="button" class="link-btn forgot" id="forgotBtn">パスワードを忘れた</button>
     <div id="passkeyLoginBox" class="passkey-login" hidden>
       <span class="or">または</span>
       <button type="button" class="btn wide" id="passkeyLogin">パスキーでログイン</button>
@@ -54,7 +56,7 @@
 <!-- 二段階認証：確認コード -->
 <section id="mfaView" class="auth" hidden>
   <div class="auth-card">
-    <img src="icons/icon-192.png?v=1" alt="" class="auth-logo" width="72" height="72">
+    <img src="icons/icon-192.png?v=2" alt="" class="auth-logo" width="72" height="72">
     <h1 class="brand">Pintfit</h1>
     <p class="auth-lead">認証アプリの6桁のコード</p>
     <form id="mfaForm">
@@ -64,6 +66,22 @@
       <button type="submit" class="btn primary wide" id="mfaSubmit">次へ</button>
     </form>
     <button type="button" class="link-btn" id="mfaLogout">ログアウト</button>
+  </div>
+</section>
+
+<!-- パスワードの再設定（メールのリンクから開いたとき） -->
+<section id="resetView" class="auth" hidden>
+  <div class="auth-card">
+    <img src="icons/icon-192.png?v=2" alt="" class="auth-logo" width="72" height="72">
+    <h1 class="brand">Pintfit</h1>
+    <form id="resetForm">
+      <label class="field"><span>新しいパスワード</span>
+        <input type="password" id="resetPw" required minlength="6" autocomplete="new-password" placeholder="6文字以上"></label>
+      <label class="field" id="resetCodeBox" hidden><span>認証アプリの6桁のコード</span>
+        <input type="text" id="resetCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"></label>
+      <p id="resetMsg" class="msg" role="alert"></p>
+      <button type="submit" class="btn primary wide" id="resetSubmit">変更する</button>
+    </form>
   </div>
 </section>
 
@@ -266,7 +284,9 @@
         <p class="hint">2. 6桁のコードを入力</p>
         <label class="field"><span>確認コード</span><input type="text" id="mfaEnrollCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"></label>
       </div>
+      <div id="mfaList"></div>
       <p id="mfaSetMsg" class="msg" role="alert"></p>
+      <button type="button" class="btn wide" id="mfaAdd" hidden>予備の認証アプリを追加</button>
       <button type="button" class="btn primary wide" id="mfaBtn" hidden>二段階認証を有効にする</button>
     </section>
 
@@ -286,7 +306,27 @@
     </section>
 
     <section class="set-sec">
+      <h4>データ</h4>
+      <div class="row2">
+        <button type="button" class="btn" id="csvDrinks">飲酒記録 CSV</button>
+        <button type="button" class="btn" id="csvBody">体の記録 CSV</button>
+      </div>
+      <div id="icedBox" hidden>
+        <p class="hint" id="icedText"></p>
+        <button type="button" class="btn wide" id="icedFix">氷の分を引いた量に直す</button>
+      </div>
+    </section>
+
+    <section class="set-sec">
+      <h4>パスワード</h4>
+      <label class="field"><span>新しいパスワード</span><input type="password" id="pwNew" minlength="6" autocomplete="new-password" placeholder="6文字以上"></label>
+      <p id="pwMsg" class="msg" role="alert"></p>
+      <button type="button" class="btn wide" id="pwSave">変更する</button>
+    </section>
+
+    <section class="set-sec">
       <button type="button" class="btn wide" id="logoutBtn">ログアウト</button>
+      <button type="button" class="link-btn danger-link" id="deleteAccount">アカウントを削除</button>
     </section>
   </div>
 </div>
@@ -325,6 +365,28 @@
   </div>
 </div>
 
+<!-- 体の記録 -->
+<div id="bodySheet" class="sheet-wrap" hidden>
+  <div class="sheet">
+    <div class="sheet-head">
+      <h3>体の記録</h3>
+      <button type="button" class="link-btn" data-close>閉じる</button>
+    </div>
+    <form id="bodyForm" novalidate>
+      <label class="field"><span>日付</span><input type="date" id="bDate" required></label>
+      <label class="field"><span>体重（kg）</span><input type="number" id="bWeight" min="20" max="300" step="0.1" inputmode="decimal"></label>
+      <div class="field"><span>血圧</span>
+        <div class="bp-pair"><input type="number" id="bHigh" min="50" max="300" inputmode="numeric" placeholder="上" aria-label="血圧の上"><b>/</b><input type="number" id="bLow" min="30" max="200" inputmode="numeric" placeholder="下" aria-label="血圧の下"></div></div>
+      <label class="field"><span>睡眠（時間）</span><input type="number" id="bSleep" min="0" max="24" step="0.5" inputmode="decimal"></label>
+      <p id="bodyMsg" class="msg" role="alert"></p>
+      <div class="sheet-actions">
+        <button type="button" class="btn danger" id="bodyDelete" hidden>削除</button>
+        <button type="submit" class="btn primary" id="bodySave">保存</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- 管理者メニュー（管理者にだけ表示） -->
 <div id="adminSheet" class="sheet-wrap" hidden>
   <div class="sheet">
@@ -346,6 +408,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=1"></script>
-<script src="app.js?v=42"></script>
+<script src="app.js?v=43"></script>
 </body>
 </html>

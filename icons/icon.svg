@@ -1,12 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <rect width="512" height="512" fill="#2a1b11"/>
-  <!-- glass -->
-  <path d="M150 150 L362 150 L340 430 Q338 448 320 448 L192 448 Q174 448 172 430 Z" fill="#e39b2d" stroke="#fff6e0" stroke-width="14" stroke-linejoin="round"/>
-  <!-- bubbles -->
-  <circle cx="220" cy="350" r="9" fill="#f7d98f"/>
-  <circle cx="262" cy="300" r="7" fill="#f7d98f"/>
-  <circle cx="300" cy="380" r="10" fill="#f7d98f"/>
-  <circle cx="240" cy="250" r="6" fill="#f7d98f"/>
-  <!-- foam -->
-  <path d="M138 170 Q132 118 180 112 Q200 74 250 86 Q290 62 326 96 Q378 96 374 150 Q376 186 340 186 L172 186 Q138 188 138 170 Z" fill="#fff6e0"/>
+  <defs><clipPath id="g"><path d="M124 92 L388 92 L348 422 Q346 440 328 440 L184 440 Q166 440 164 422 Z"/></clipPath></defs>
+  <path d="M124 92 L388 92 L348 422 Q346 440 328 440 L184 440 Q166 440 164 422 Z" fill="#e39b2d"/>
+  <g clip-path="url(#g)" fill="#fff6e0">
+    <rect x="0" y="0" width="512" height="168"/>
+    <circle cx="150.4" cy="168" r="26.4"/><circle cx="203.2" cy="168" r="26.4"/><circle cx="256.0" cy="168" r="26.4"/><circle cx="308.8" cy="168" r="26.4"/><circle cx="361.6" cy="168" r="26.4"/>
+  </g>
+  <rect x="168" y="232" width="16" height="150" rx="8" fill="#f7d98f" opacity=".5" transform="rotate(-6 176 307)"/>
 </svg>

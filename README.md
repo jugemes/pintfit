@@ -1,10 +1,11 @@
 # Pintfit
 
-飲酒と健康の記録アプリ（スマホ向け Web アプリ）。
+飲んだお酒の記録（スマホ向け Web アプリ）。
 
-飲んだ量・時間・お店の記録、休肝日や飲みすぎのリスクの目安（厚生労働省のガイドラインにもとづく）、二日酔いの傾向、お店のティア表。
+飲んだ量・時間・お店、休肝日と飲みすぎのリスク（厚生労働省のガイドライン）、二日酔いの傾向、体重・血圧・睡眠、お店のティア表。iPhone のヘルスケアへの記録（ショートカット経由）、CSV 書き出し、ダークモード。
 
 - 素の HTML / CSS / JavaScript ＋ Supabase（supabase-js v2 を CDN から読み込み）
 - `schema.sql` を Supabase の SQL Editor で実行してから使います
 - GitHub Pages（main ブランチ / ルート）でそのまま公開できます
-- 更新したときは `index.html` 内の `?v=1` の数字を上げると、すぐ反映されます
+- 更新したときは `index.html` 内の `?v=` の数字を上げると、すぐ反映されます
+- パスワード再設定のメールを使うには、Supabase の Authentication → URL Configuration で Site URL を公開 URL にします
