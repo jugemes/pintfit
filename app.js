@@ -1097,7 +1097,7 @@
     if (drinksOf(rest) < 0.1) return `<div class="hk-box"><p>ヘルスケアに ${drinksOf(rec.sent)}ドリンク 送り済み</p>${undo}</div>`;
     return `<div class="hk-box">${rec.sent > 0 ? `<p>送り済み ${drinksOf(rec.sent)}ドリンク</p>` : ''}`
       + `<button type="button" class="btn primary wide" data-hk="${day}">ヘルスケアに送る（${drinksOf(rest)}ドリンク）</button>`
-      + `<p class="hk-unit">純アルコール10gで1ドリンク</p>${undo}</div>`;
+      + `<p class="hk-unit">ヘルスケアでは純アルコール10gを1杯として記録します</p>${undo}</div>`;
   }
   document.addEventListener('click', async (ev) => {
     const u = ev.target.closest('[data-hk-undo]');
