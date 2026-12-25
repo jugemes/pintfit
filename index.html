@@ -31,7 +31,7 @@
 <link rel="manifest" href="manifest.json?v=3">
 <link rel="icon" type="image/png" href="icons/icon-192.png?v=2">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
-<link rel="stylesheet" href="style.css?v=31">
+<link rel="stylesheet" href="style.css?v=32">
 </head>
 <body>
 
@@ -108,7 +108,10 @@
 <div id="mainView" hidden>
   <header class="topbar">
     <span class="brand">Pintfit</span>
-    <button type="button" id="settingsBtn" class="link-btn">設定</button>
+    <span class="top-acts">
+      <button type="button" id="newsBtn" class="link-btn">お知らせ<i class="news-dot" id="newsDot" hidden></i></button>
+      <button type="button" id="settingsBtn" class="link-btn">設定</button>
+    </span>
   </header>
 
   <main class="content">
@@ -136,6 +139,7 @@
 
     <!-- 集計 -->
     <section id="tab-stats" class="tab" hidden>
+      <div id="commBox"></div>
       <div class="seg">
         <button type="button" class="seg-btn on" data-stat="month">月ごと</button>
         <button type="button" class="seg-btn" data-stat="year">年ごと</button>
@@ -156,6 +160,8 @@
       </div>
       <h2 class="sec-title">お店ティア表</h2>
       <div id="tierBoard" class="tiers"></div>
+      <h2 class="sec-title">行きたいお店<button type="button" class="link-btn sec-act" id="wishAdd">＋ 追加</button></h2>
+      <div id="wishList" class="card wish-list"></div>
       <h2 class="sec-title">お店の一覧</h2>
       <div id="shopList"></div>
       <div id="publicTiersBox" hidden>
@@ -208,6 +214,7 @@
     <div class="field"><span>味</span><div class="stars" data-score="taste"></div></div>
     <div class="field"><span>雰囲気</span><div class="stars" data-score="vibe"></div></div>
     <div class="field"><span>コスパ</span><div class="stars" data-score="value"></div></div>
+    <div class="field"><span>好み</span><div class="stars" data-score="fav"></div></div>
     <label class="field"><span>ひとこと</span><input type="text" id="sComment" maxlength="200"></label>
     <p class="calc" id="sCalc"></p>
     <p id="shopMsg" class="msg" role="alert"></p>
@@ -216,6 +223,40 @@
       <button type="submit" class="btn primary" id="shopSave">保存</button>
     </div>
     <div id="shopHistory" class="history" hidden></div>
+  </form>
+</div>
+
+<!-- お知らせ -->
+<div id="newsSheet" class="sheet-wrap" hidden>
+  <div class="sheet">
+    <div class="sheet-head">
+      <h3>お知らせ</h3>
+      <button type="button" class="link-btn" data-close>閉じる</button>
+    </div>
+    <div class="seg news-seg">
+      <button type="button" class="seg-btn on" data-news="win">勝った人<i class="news-dot" id="winSegDot" hidden></i></button>
+      <button type="button" class="seg-btn" data-news="news">更新<i class="news-dot" id="newsSegDot" hidden></i></button>
+    </div>
+    <div id="winList" class="news-list"></div>
+    <div id="newsList" class="news-list" hidden></div>
+  </div>
+</div>
+
+<!-- 行きたいお店 -->
+<div id="wishSheet" class="sheet-wrap" hidden>
+  <form class="sheet" id="wishForm">
+    <div class="sheet-head">
+      <h3 id="wishTitle">行きたいお店</h3>
+      <button type="button" class="link-btn" data-close>閉じる</button>
+    </div>
+    <label class="field"><span>店名</span><input type="text" id="wName" required maxlength="80"></label>
+    <label class="field"><span>エリア</span><input type="text" id="wArea" maxlength="60" placeholder="例：中野"></label>
+    <label class="field"><span>メモ</span><input type="text" id="wMemo" maxlength="200"></label>
+    <p id="wishMsg" class="msg" role="alert"></p>
+    <div class="sheet-actions">
+      <button type="button" class="btn danger" id="wishDelete" hidden>削除</button>
+      <button type="submit" class="btn primary" id="wishSave">保存</button>
+    </div>
   </form>
 </div>
 
@@ -275,10 +316,11 @@
     </section>
 
     <section class="set-sec">
-      <h4>ティア表の公開</h4>
-      <p class="hint">公開されるのは店名・エリア・点数のみ</p>
+      <h4>表示名と公開</h4>
+      <p class="hint">ティア表で公開されるのは店名・エリア・点数のみ</p>
       <label class="field"><span>表示名</span><input type="text" id="pubName" maxlength="30" placeholder="名無しの酒呑み"></label>
       <label class="switch"><input type="checkbox" id="pubToggle"><span>ティア表を公開する</span></label>
+      <label class="switch"><input type="checkbox" id="winPubToggle"><span>自分との戦いに勝ったら、お知らせに名前を出す</span></label>
       <div id="pubLinkBox" hidden>
         <label class="field"><span>公開URL</span><input type="text" id="pubLink" readonly></label>
         <div class="row2">
@@ -425,6 +467,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=1"></script>
-<script src="app.js?v=44"></script>
+<script src="app.js?v=45"></script>
 </body>
 </html>

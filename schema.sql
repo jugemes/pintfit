@@ -116,7 +116,8 @@ grant select, insert, update, delete on public.profiles to authenticated;
 
 -- 公開されたティア表を読む（URL を知っていれば、ログインしなくても見られる）
 -- 見せるのは 表示名・店名・エリア・3つの点数 だけ（飲んだ量やひとことは見せない）
-create or replace function public.get_public_tier(p_token uuid)
+drop function if exists public.get_public_tier(uuid);
+create function public.get_public_tier(p_token uuid)
 returns table (display_name text, name text, area text, score_taste smallint, score_vibe smallint, score_value smallint)
 language sql stable security definer set search_path = ''
 as $$
@@ -392,3 +393,130 @@ end;
 $$;
 revoke all on function public.delete_my_account() from public, anon;
 grant execute on function public.delete_my_account() to authenticated;
+
+-- =========================================================
+-- 追加（8回目）：行きたいお店、お店の評価に「好み」を足す
+-- ここから下も、何度実行してもエラーになりません
+-- =========================================================
+
+-- 行きたいお店
+create table if not exists public.wish_shops (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  name        text not null check (char_length(name) between 1 and 80),
+  area        text check (char_length(area) <= 60),
+  memo        text check (char_length(memo) <= 200),
+  created_at  timestamptz not null default now()
+);
+create index if not exists wish_shops_user_idx on public.wish_shops (user_id);
+alter table public.wish_shops enable row level security;
+drop policy if exists "wish_shops_select_own" on public.wish_shops;
+drop policy if exists "wish_shops_insert_own" on public.wish_shops;
+drop policy if exists "wish_shops_update_own" on public.wish_shops;
+drop policy if exists "wish_shops_delete_own" on public.wish_shops;
+drop policy if exists "wish_shops_mfa" on public.wish_shops;
+create policy "wish_shops_select_own" on public.wish_shops for select to authenticated using ((select auth.uid()) = user_id);
+create policy "wish_shops_insert_own" on public.wish_shops for insert to authenticated with check ((select auth.uid()) = user_id);
+create policy "wish_shops_update_own" on public.wish_shops for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+create policy "wish_shops_delete_own" on public.wish_shops for delete to authenticated using ((select auth.uid()) = user_id);
+create policy "wish_shops_mfa" on public.wish_shops as restrictive for all to authenticated using (public.mfa_ok()) with check (public.mfa_ok());
+grant select, insert, update, delete on public.wish_shops to authenticated;
+
+-- 好み（1〜5。入れていないお店は空のまま）
+alter table public.shops        add column if not exists score_fav smallint check (score_fav between 1 and 5);
+alter table public.shop_reviews add column if not exists score_fav smallint check (score_fav between 1 and 5);
+
+-- 公開ティア表にも好みを出す（返す列が変わるので作り直す）
+drop function if exists public.get_public_tier(uuid);
+create function public.get_public_tier(p_token uuid)
+returns table (display_name text, name text, area text, score_taste smallint, score_vibe smallint, score_value smallint, score_fav smallint)
+language sql stable security definer set search_path = ''
+as $$
+  select p.display_name, s.name, s.area, s.score_taste, s.score_vibe, s.score_value, s.score_fav
+  from public.profiles p
+  left join public.shops s on s.user_id = p.user_id
+  where p.public_token = p_token and p.tier_public;
+$$;
+revoke all on function public.get_public_tier(uuid) from public;
+grant execute on function public.get_public_tier(uuid) to anon, authenticated;
+
+-- =========================================================
+-- 追加（9回目）：みんなの集計、WIN のお知らせ、名前を出す設定
+-- ここから下も、何度実行してもエラーになりません
+-- 他の人の記録そのものは見えません。返すのは人数・平均と、名前を出すと決めた人の名前だけです
+-- =========================================================
+
+alter table public.profiles add column if not exists win_public boolean not null default false;
+
+-- みんなの集計（日付は朝5時で区切る・日本時間）
+create or replace function public.community_stats()
+returns json
+language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_today date := ((now() at time zone 'Asia/Tokyo') - interval '5 hours')::date;
+  v_res json;
+begin
+  if auth.uid() is null or not public.mfa_ok() then raise exception 'not_allowed'; end if;
+  with d as (
+    select dr.user_id,
+           ((dr.drunk_at at time zone 'Asia/Tokyo') - interval '5 hours')::date as day,
+           sum(dr.volume_ml * dr.cups * dr.abv / 100.0 * 0.8) as g
+      from public.drinks dr
+     where dr.drunk_at >= now() - interval '9 days'
+     group by 1, 2
+  ), w as (
+    select d.user_id, sum(d.g) as g from d where d.day > v_today - 7 and d.day <= v_today group by 1 having sum(d.g) > 0
+  ), days as (
+    select s.day::date as day,
+           count(d.user_id) filter (where d.g > 0) as users,
+           count(d.user_id) filter (where d.g >= 119.999) as wins
+      from generate_series(v_today - 6, v_today, interval '1 day') as s(day)
+      left join d on d.day = s.day::date
+     group by s.day
+  )
+  select json_build_object(
+    'today', v_today,
+    'days', (select coalesce(json_agg(json_build_object('day', days.day, 'users', days.users, 'wins', days.wins) order by days.day), '[]'::json) from days),
+    'today_avg_g', (select case when count(*) >= 3 then round(avg(d.g)) end from d where d.day = v_today and d.g > 0),
+    'week_users', (select count(*) from w),
+    'week_avg_g', (select case when count(*) >= 3 then round(avg(w.g)) end from w),
+    'my_week_g', (select coalesce(round(sum(w.g)), 0) from w where w.user_id = auth.uid()),
+    'members', (select count(distinct dr.user_id) from public.drinks dr where dr.drunk_at >= now() - interval '30 days')
+  ) into v_res;
+  return v_res;
+end;
+$$;
+revoke all on function public.community_stats() from public, anon;
+grant execute on function public.community_stats() to authenticated;
+
+-- この1週間の WIN（名前は、出すと決めた人だけ。自分の分は自分にだけ名前つき）
+create or replace function public.recent_wins()
+returns table (day date, who text, is_me boolean, last_at timestamptz)
+language plpgsql stable security definer set search_path = ''
+as $$
+#variable_conflict use_column
+begin
+  if auth.uid() is null or not public.mfa_ok() then raise exception 'not_allowed'; end if;
+  return query
+  select x.day,
+         case when x.user_id = auth.uid() or coalesce(p.win_public, false) then nullif(trim(p.display_name), '') end,
+         x.user_id = auth.uid(),
+         x.last_at
+    from (
+      select dr.user_id,
+             ((dr.drunk_at at time zone 'Asia/Tokyo') - interval '5 hours')::date as day,
+             sum(dr.volume_ml * dr.cups * dr.abv / 100.0 * 0.8) as g,
+             max(dr.drunk_at) as last_at
+        from public.drinks dr
+       where dr.drunk_at >= now() - interval '8 days'
+       group by 1, 2
+    ) x
+    left join public.profiles p on p.user_id = x.user_id
+   where x.g >= 119.999
+   order by x.last_at desc
+   limit 50;
+end;
+$$;
+revoke all on function public.recent_wins() from public, anon;
+grant execute on function public.recent_wins() to authenticated;

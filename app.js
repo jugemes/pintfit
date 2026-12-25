@@ -127,16 +127,20 @@
     ],
   };
   const sizesFor = (kind) => SIZES_BY_KIND[kind] || SIZES_BY_KIND['その他'];
-  const SCORE_KEYS = ['taste', 'vibe', 'value'];
   const TIERS = ['S', 'A', 'B', 'C', 'D'];
-  const shopAvg = (s) => (s.score_taste + s.score_vibe + s.score_value) / 3;
+  // 好み（score_fav）は入れたお店だけ平均に入れる
+  const hasFav = (s) => s.score_fav != null && s.score_fav !== '' && !Number.isNaN(Number(s.score_fav));
+  const shopAvg = (s) => (hasFav(s)
+    ? (s.score_taste + s.score_vibe + s.score_value + Number(s.score_fav)) / 4
+    : (s.score_taste + s.score_vibe + s.score_value) / 3);
+  const scoreText = (s) => `味 ${s.score_taste}・雰囲気 ${s.score_vibe}・コスパ ${s.score_value}${hasFav(s) ? `・好み ${Number(s.score_fav)}` : ''}`;
   const tierOf = (a) => (a >= 4.5 ? 'S' : a >= 3.8 ? 'A' : a >= 3 ? 'B' : a >= 2 ? 'C' : 'D');
 
   const now0 = new Date();
   const S = {
     user: null,
     drinks: [],
-    shops: [],
+    shops: [], wishes: [], editWish: null, comm: null, wins: null, commAt: 0,
     conditions: new Map(), // 飲んだ日 → 翌日の二日酔い（0〜3）
     hkSent: {}, // 飲んだ日 → ヘルスケアに送った量 { sent: g, last: 最後に送った g }
     hkRemote: false, // 送った量を Supabase に保存できるか
@@ -179,6 +183,9 @@
     if (/Email not confirmed/i.test(m)) return 'メールアドレスの確認が済んでいません';
     if (/rate limit|too many/i.test(m)) return 'しばらく待ってからお試しください';
     if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return '通信に失敗しました';
+    if (/wish_shops/i.test(m)) return '行きたいお店を使うには、Supabase で8回目の SQL を実行してください';
+    if (/score_fav/i.test(m)) return '好みを入れるには、Supabase で8回目の SQL を実行してください';
+    if (/win_public/i.test(m)) return 'WIN の名前を出すには、Supabase で9回目の SQL を実行してください';
     if (/body_logs/i.test(m)) return '体の記録を使うには、Supabase で7回目の SQL を実行してください';
     if (/Could not find the function/i.test(m)) return 'Supabase で7回目の SQL を実行してください';
     if (/should be different|same as the old/i.test(m)) return '今と同じパスワードです';
@@ -320,7 +327,7 @@
   async function setUser(user) {
     if (!user) {
       S.user = null;
-      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false; S.conditions = new Map(); S.hkSent = {}; S.hkRemote = false; S.body = [];
+      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false; S.conditions = new Map(); S.hkSent = {}; S.hkRemote = false; S.body = []; S.wishes = []; S.comm = null; S.wins = null; S.commAt = 0;
       $('#authPw').value = '';
       closeSheets();
       showView('#authView');
@@ -386,7 +393,7 @@
     };
   }
   function normShop(s) {
-    return { ...s, score_taste: Number(s.score_taste), score_vibe: Number(s.score_vibe), score_value: Number(s.score_value) };
+    return { ...s, score_taste: Number(s.score_taste), score_vibe: Number(s.score_vibe), score_value: Number(s.score_value), score_fav: hasFav(s) ? Number(s.score_fav) : null };
   }
   async function fetchAll(table, order) {
     const out = [];
@@ -427,6 +434,7 @@
       S.hkSent = hkLocal();
     }
     try { S.body = await fetchAll('body_logs', 'day'); } catch (_) { S.body = []; }
+    try { S.wishes = await fetchAll('wish_shops', 'created_at'); } catch (_) { S.wishes = []; }
     try {
       const { data, error } = await sb.from('profiles').select('*').maybeSingle();
       S.profile = error ? null : data;
@@ -434,6 +442,7 @@
     await loadPublicTiers();
     await loadAdmin();
     renderAll();
+    loadCommunity(true);
   }
   // 管理者かどうかは Supabase 側（admins テーブル）で決まる。画面からは変えられない
   async function loadAdmin() {
@@ -489,6 +498,7 @@
     $('#fab').textContent = S.tab === 'shops' ? '＋ お店' : '＋ 飲んだ';
     window.scrollTo(0, 0);
     renderAll();
+    if (S.tab === 'stats') loadCommunity(false);
   }));
   $('#fab').addEventListener('click', () => {
     if (S.tab === 'shops') openShop(null);
@@ -537,17 +547,21 @@
       if (key === today) cls.push('today');
       if (key === S.sel) cls.push('sel');
       if (key < firstKey) cls.push('before');
-      let fill = 0;
+      let bat = '';
       if (v && v.ml > 0) {
         cls.push('has');
-        if (v.g >= GUIDE_G * 2) cls.push('heavy');
-        if (reachedLine(v.g)) cls.push('win');
-        fill = Math.max(14, Math.min(88, (v.g / (GUIDE_G * 2)) * 88));
+        const win = reachedLine(v.g);
+        if (win) cls.push('win');
+        // 純アルコール 120g（ビール3L）を 100% とした電池の残量
+        const lv = Math.min(100, (v.g / LINE_G) * 100);
+        const lvCls = win ? ' full' : v.g >= GUIDE_G * 2 ? ' high' : '';
+        bat = (win ? '<span class="crown">WIN</span>' : '')
+          + `<span class="bat${lvCls}"><i style="width:${v.g > 0 ? Math.max(6, lv) : 0}%"></i></span>`;
         mMl += v.ml; mG += v.g;
         if (v.g > 0) mDays++;
       }
-      html += `<button type="button" class="${cls.join(' ')}" data-day="${key}" style="--fill:${fill}%" aria-label="${m + 1}月${d}日${v ? ' ' + fmtMl(v.ml) : ''}">`
-        + `<span class="dn">${d}</span>${v ? `<span class="dv">${fmtMl(v.ml)}</span>` : ''}</button>`;
+      html += `<button type="button" class="${cls.join(' ')}" data-day="${key}" aria-label="${m + 1}月${d}日${v ? ' ' + fmtMl(v.ml) : ''}">`
+        + `<span class="dn">${d}</span>${bat}</button>`;
     }
     $('#calGrid').innerHTML = html;
 
@@ -590,20 +604,42 @@
       if (v.g > 0 && S.sel < todayKey()) html += `<div class="cond-box"><p>翌朝の二日酔い</p>${condChips(S.sel)}</div>`;
       html += hkBoxHtml(S.sel, v);
       const items = v.items.slice().sort(byTime);
-      html += items.map((r) => `<button type="button" class="entry" data-drink="${esc(r.id)}">`
+      // 同じお酒（種類・量・度数・お店）は、いちばん後の記録にだけ ＋1 を出す
+      const plusAt = new Map();
+      items.forEach((r) => plusAt.set([r.kind, r.volume_ml, r.abv, keyOf(r.place || '')].join('|'), r.id));
+      const plusIds = new Set(plusAt.values());
+      html += items.map((r) => `<div class="entry-row"><button type="button" class="entry" data-drink="${esc(r.id)}">`
         + `<span class="entry-time">${timeLabel(r._d)}</span>`
         + `<span class="entry-main"><b>${esc(r.kind)}　${fmtMl(r.volume_ml)}${r.cups !== 1 ? ' × ' + r.cups : ''}</b>`
-        + `<small>${esc([r.place, r.note].filter(Boolean).join(' ／ ') || r.abv + '%')}</small></span>`
-        + `<span class="entry-g">${fmtG(alc(r))}</span></button>`).join('');
+        + `<small>${esc([r.place, r.note].filter(Boolean).join(' ／ '))}${r.place || r.note ? '　' : ''}${r.abv}%・${fmtG(alc(r))}</small></span></button>`
+        + (plusIds.has(r.id) ? `<button type="button" class="plus1" data-plus="${esc(r.id)}" aria-label="${esc(r.kind)}をもう1杯">＋1</button>` : '')
+        + '</div>').join('');
     }
     html += `<button type="button" class="add-day" id="addForDay">＋ この日に記録</button>`;
     $('#dayPanel').innerHTML = html;
   }
   $('#dayPanel').addEventListener('click', (ev) => {
+    const p = ev.target.closest('[data-plus]');
+    if (p) { plusOne(p); return; }
     const e = ev.target.closest('[data-drink]');
     if (e) { const r = S.drinks.find((x) => x.id === e.dataset.drink); if (r) openDrink(r); return; }
     if (ev.target.closest('#addForDay')) openDrink(null, S.sel);
   });
+
+  // 同じお酒をもう1杯：その記録の杯数を 1 増やす
+  async function plusOne(btn) {
+    const r = S.drinks.find((x) => x.id === btn.dataset.plus);
+    if (!r || btn.disabled) return;
+    const cups = Math.round((Number(r.cups) + 1) * 10) / 10;
+    if (cups > 99) return;
+    btn.disabled = true;
+    const { data, error } = await sb.from('drinks').update({ cups }).eq('id', r.id).select().single();
+    if (error) { btn.disabled = false; toast(msg(error)); return; }
+    const up = norm(data);
+    S.drinks = S.drinks.filter((x) => x.id !== up.id).concat([up]).sort(byTime);
+    renderAll();
+    toast(`${up.kind} ${fmtMl(up.volume_ml)} × ${up.cups}`);
+  }
 
   // ---------- 記録フォーム ----------
   // 1回の記録 = お店（1〜6軒）× それぞれのお店で飲んだお酒（何種類でも）
@@ -774,6 +810,7 @@
   function fillPlaceList() {
     const set = new Set();
     S.shops.forEach((s) => set.add(s.name));
+    S.wishes.forEach((w) => set.add(w.name));
     for (let i = S.drinks.length - 1; i >= 0 && set.size < 80; i--) placesOf(S.drinks[i]).forEach((p) => set.add(p));
     $('#placeList').innerHTML = Array.from(set).map((p) => `<option value="${esc(p)}"></option>`).join('');
   }
@@ -1507,12 +1544,24 @@
     }).join('');
   }
 
+  // 行きたいお店のうち、まだ行っていないもの（行ったら評価待ちへ、評価したら消える）
+  function openWishes() {
+    const done = new Set(S.shops.map((s) => keyOf(s.name)));
+    S.drinks.forEach((r) => { if (r.place) done.add(keyOf(r.place)); });
+    return S.wishes.filter((w) => !done.has(keyOf(w.name)));
+  }
   function renderShops() {
     const pend = pendingShops();
+    const wishKeys = new Set(S.wishes.map((w) => keyOf(w.name)));
+    const wl = openWishes();
+    $('#wishList').innerHTML = wl.length
+      ? wl.map((w) => `<button type="button" class="wish-item" data-wish="${esc(w.id)}"><b>${esc(w.name)}</b>`
+        + `<small>${esc([w.area, w.memo].filter(Boolean).join('・'))}</small></button>`).join('')
+      : '<p class="wish-empty">まだありません</p>';
     $('#pendingBox').hidden = !pend.length;
     $('#pendingList').innerHTML = pend.map((p) => `<button type="button" class="card shop-card pending" data-pending="${esc(p.name)}">`
       + '<span class="badge">？</span>'
-      + `<span class="info"><b>${esc(p.name)}</b><small>来店 ${p.days.size}回・${p.cups}杯・最後 ${p.last.getMonth() + 1}/${p.last.getDate()}</small></span>`
+      + `<span class="info"><b>${esc(p.name)}</b><small>来店 ${p.days.size}回・${p.cups}杯・最後 ${p.last.getMonth() + 1}/${p.last.getDate()}${wishKeys.has(keyOf(p.name)) ? '・行きたいお店' : ''}</small></span>`
       + '<span class="rate-btn">評価する</span></button>').join('');
 
     const shops = S.shops.map((s) => ({ ...s, avg: shopAvg(s) })).sort((a, b) => b.avg - a.avg || a.name.localeCompare(b.name, 'ja'));
@@ -1535,7 +1584,7 @@
         return `<button type="button" class="card shop-card" data-shop="${esc(s.id)}">`
           + `<span class="badge ${t}">${t}</span>`
           + `<span class="info"><b>${esc(s.name)}</b><small>${esc([s.area, v.days ? `来店 ${v.days}回・${v.cups}杯` : ''].filter(Boolean).join('・') || '　')}</small>`
-          + `<small>味 ${s.score_taste}・雰囲気 ${s.score_vibe}・コスパ ${s.score_value}${ratedAt ? `（${mdOf(ratedAt)} 評価）` : ''}</small>`
+          + `<small>${scoreText(s)}${ratedAt ? `（${mdOf(ratedAt)} 評価）` : ''}</small>`
           + (s.comment ? `<small>${esc(s.comment)}</small>` : '')
           + (v.since ? `<span class="revisit">評価後 ${v.since}回来店</span>` : '')
           + `</span><span class="score"><b>${s.avg.toFixed(1)}</b>平均</span></button>`;
@@ -1543,6 +1592,9 @@
       : '<p class="empty card">お店がありません</p>';
   }
   $('#tab-shops').addEventListener('click', (ev) => {
+    if (ev.target.closest('#wishAdd')) { openWish(null); return; }
+    const wb = ev.target.closest('[data-wish]');
+    if (wb) { const w = S.wishes.find((x) => x.id === wb.dataset.wish); if (w) openWish(w); return; }
     const pb = ev.target.closest('[data-pending]');
     if (pb) { openShop(null, pb.dataset.pending); return; }
     const b = ev.target.closest('[data-shop]');
@@ -1556,16 +1608,17 @@
     box.innerHTML = [1, 2, 3, 4, 5].map((i) => `<button type="button" class="star" data-v="${i}" aria-label="${i}点">★</button>`).join('');
     box.addEventListener('click', (ev) => {
       const b = ev.target.closest('[data-v]'); if (!b) return;
-      S.scores[key] = Number(b.dataset.v);
+      const v = Number(b.dataset.v);
+      S.scores[key] = key === 'fav' && S.scores.fav === v ? null : v;
       paintStars();
     });
   });
   function paintStars() {
     $$('.stars').forEach((box) => {
       const v = S.scores[box.dataset.score];
-      box.querySelectorAll('.star').forEach((b) => b.classList.toggle('on', Number(b.dataset.v) <= v));
+      box.querySelectorAll('.star').forEach((b) => b.classList.toggle('on', v != null && Number(b.dataset.v) <= v));
     });
-    const avg = (S.scores.taste + S.scores.vibe + S.scores.value) / 3;
+    const avg = shopAvg({ score_taste: S.scores.taste, score_vibe: S.scores.vibe, score_value: S.scores.value, score_fav: S.scores.fav });
     let text = `平均 ${avg.toFixed(1)} → ${tierOf(avg)}ランク`;
     const prev = S.editShop;
     if (prev) {
@@ -1587,7 +1640,7 @@
     $('#sName').value = s ? s.name : name || '';
     $('#sArea').value = s ? s.area || '' : '';
     $('#sComment').value = s ? s.comment || '' : '';
-    S.scores = s ? { taste: s.score_taste, vibe: s.score_vibe, value: s.score_value } : { taste: 3, vibe: 3, value: 3 };
+    S.scores = s ? { taste: s.score_taste, vibe: s.score_vibe, value: s.score_value, fav: s.score_fav } : { taste: 3, vibe: 3, value: 3, fav: null };
     paintStars();
     renderHistory(s);
     showSheet('#shopSheet');
@@ -1609,7 +1662,7 @@
         const last = i === list.length - 1;
         return `<div class="hist-row${last ? ' now' : ''}"><span class="badge ${t}">${t}</span><div>`
           + `<b>${i + 1}回目　${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${hm(d)}${last ? '<span class="hist-now">今の評価</span>' : ''}</b>`
-          + `<small>平均 ${a.toFixed(1)}（味 ${r.score_taste}・雰囲気 ${r.score_vibe}・コスパ ${r.score_value}）${change}</small>`
+          + `<small>平均 ${a.toFixed(1)}（${scoreText(normShop(r))}）${change}</small>`
           + (r.comment ? `<small>${esc(r.comment)}</small>` : '') + '</div></div>';
       }).join('');
   }
@@ -1643,6 +1696,8 @@
       comment: $('#sComment').value.trim() || null,
       score_taste: S.scores.taste, score_vibe: S.scores.vibe, score_value: S.scores.value,
     };
+    // 好みは、入れたとき（または前に入れていて外したとき）だけ送る
+    if (S.scores.fav != null || (target && target.score_fav != null)) payload.score_fav = S.scores.fav;
     const btn = $('#shopSave');
     btn.disabled = true;
     try {
@@ -1656,7 +1711,7 @@
       const row = normShop(res.data);
       S.shops = S.shops.filter((x) => x.id !== row.id).concat(row);
       // 新しいお店か、点数・ひとことが変わったときは、評価の履歴に 1 件残す
-      const changed = !target || ['score_taste', 'score_vibe', 'score_value'].some((k) => target[k] !== row[k])
+      const changed = !target || ['score_taste', 'score_vibe', 'score_value', 'score_fav'].some((k) => target[k] !== row[k])
         || (target.comment || '') !== (row.comment || '');
       if (changed) {
         // 履歴の保存に失敗しても（SQL 未実行など）、お店の評価そのものは保存済みなので止めない
@@ -1664,8 +1719,17 @@
           const rv = await sb.from('shop_reviews').insert({
             user_id: S.user.id, shop_id: row.id,
             score_taste: row.score_taste, score_vibe: row.score_vibe, score_value: row.score_value, comment: row.comment,
+            ...(row.score_fav != null ? { score_fav: row.score_fav } : {}),
           }).select().single();
           if (!rv.error && rv.data) S.reviews.push(rv.data);
+        } catch (_) { /* 何もしない */ }
+      }
+      // 評価したお店は、行きたいお店から外す
+      const wDone = S.wishes.filter((w) => keyOf(w.name) === keyOf(row.name));
+      if (wDone.length) {
+        try {
+          const del = await sb.from('wish_shops').delete().in('id', wDone.map((w) => w.id));
+          if (!del.error) S.wishes = S.wishes.filter((w) => !wDone.includes(w));
         } catch (_) { /* 何もしない */ }
       }
       // 店名を変えたときは、これまでの飲んだ記録の場所も新しい名前にそろえる
@@ -1697,8 +1761,180 @@
     closeSheets(); renderAll(); toast('削除しました');
   });
 
+  // ---------- 行きたいお店 ----------
+  function openWish(w) {
+    S.editWish = w;
+    $('#wishMsg').className = 'msg';
+    $('#wishMsg').textContent = '';
+    $('#wishTitle').textContent = w ? '行きたいお店を直す' : '行きたいお店';
+    $('#wishDelete').hidden = !w;
+    $('#wName').value = w ? w.name : '';
+    $('#wArea').value = w ? w.area || '' : '';
+    $('#wMemo').value = w ? w.memo || '' : '';
+    showSheet('#wishSheet');
+  }
+  $('#wishForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const m = $('#wishMsg');
+    const name = $('#wName').value.trim().replace(/\s+/g, ' ');
+    if (!name) { m.textContent = '店名を入れてください'; return; }
+    const w = S.editWish;
+    if (findShopByName(name)) { m.textContent = `「${name}」は評価済みです`; return; }
+    if (S.wishes.some((x) => x !== w && keyOf(x.name) === keyOf(name))) { m.textContent = 'もう入っています'; return; }
+    const payload = { name, area: $('#wArea').value.trim() || null, memo: $('#wMemo').value.trim() || null };
+    const btn = $('#wishSave');
+    btn.disabled = true;
+    try {
+      const res = w
+        ? await sb.from('wish_shops').update(payload).eq('id', w.id).select().single()
+        : await sb.from('wish_shops').insert({ ...payload, user_id: S.user.id }).select().single();
+      if (res.error) throw res.error;
+      S.wishes = S.wishes.filter((x) => x.id !== res.data.id).concat(res.data);
+      closeSheets(); renderAll();
+      toast(w ? '直しました' : `${name} を入れました`);
+    } catch (e) {
+      m.textContent = msg(e);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  $('#wishDelete').addEventListener('click', async () => {
+    const w = S.editWish;
+    if (!w || !confirm(`「${w.name}」を消しますか？`)) return;
+    const { error } = await sb.from('wish_shops').delete().eq('id', w.id);
+    if (error) { $('#wishMsg').textContent = msg(error); return; }
+    S.wishes = S.wishes.filter((x) => x.id !== w.id);
+    closeSheets(); renderAll(); toast('消しました');
+  });
+
   // ---------- 設定 ----------
   $('#settingsBtn').addEventListener('click', openSettings);
+
+  // ---------- みんなの集計・WIN のお知らせ ----------
+  // 他の人の記録そのものは受け取らない。人数・平均と、名前を出すと決めた人の名前だけ
+  async function loadCommunity(first) {
+    if (!S.user || Date.now() - S.commAt < 60000) return;
+    S.commAt = Date.now();
+    try {
+      const [c, w] = await Promise.all([sb.rpc('community_stats'), sb.rpc('recent_wins')]);
+      S.comm = c.error || !c.data ? false : c.data;
+      S.wins = w.error || !Array.isArray(w.data) ? false : w.data;
+    } catch (_) { S.comm = false; S.wins = false; }
+    renderComm();
+    paintNewsDot();
+    if (first) toastNewWins();
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && S.user) loadCommunity(true);
+  });
+  const winKey = () => `pintfit.winSeen.${S.user ? S.user.id : ''}`;
+  function winSeen() { try { return localStorage.getItem(winKey()) || ''; } catch (_) { return ''; } }
+  // 自分以外の WIN で、まだ見ていないもの
+  function newWins() {
+    if (!Array.isArray(S.wins)) return [];
+    const seen = winSeen();
+    return S.wins.filter((w) => !w.is_me && String(w.last_at) > seen);
+  }
+  function markWinsSeen() {
+    if (!Array.isArray(S.wins)) return;
+    const top = S.wins.filter((w) => !w.is_me).map((w) => String(w.last_at)).sort().pop();
+    if (top) { try { localStorage.setItem(winKey(), top); } catch (_) { /* なくてもよい */ } }
+  }
+  const whoOf = (w) => (w.is_me ? '自分' : w.who ? `${w.who}さん` : 'だれか');
+  let winToasted = '';
+  function toastNewWins() {
+    const recent = newWins().filter((w) => w.day >= addDays(todayKey(), -1));
+    if (!recent.length || winToasted === String(recent[0].last_at)) return;
+    winToasted = String(recent[0].last_at);
+    const named = recent.find((w) => w.who);
+    toast(named
+      ? `${named.who}さんが自分との戦いに勝利${recent.length > 1 ? `（ほか${recent.length - 1}人）` : ''}`
+      : `自分との戦いに勝った人がいます${recent.length > 1 ? `（${recent.length}人）` : ''}`);
+  }
+  function renderWinList() {
+    const box = $('#winList');
+    if (S.wins === false) { box.innerHTML = '<p class="wish-empty">Supabase で9回目の SQL を実行すると届きます</p>'; return; }
+    if (!S.wins || !S.wins.length) { box.innerHTML = '<p class="wish-empty">この1週間、勝った人はまだいません</p>'; return; }
+    const seen = winSeen();
+    box.innerHTML = '<p class="win-lead">ビール3L（純アルコール120g）に届いた人</p>' + S.wins.map((w) => {
+      const [, m, d] = String(w.day).split('-').map(Number);
+      const fresh = !w.is_me && String(w.last_at) > seen;
+      return `<div class="win-item${fresh ? ' fresh' : ''}"><span class="crown">WIN</span>`
+        + `<span><b>${esc(whoOf(w))}</b><small>${m}/${d} の夜、自分との戦いに勝利</small></span></div>`;
+    }).join('');
+  }
+  function renderComm() {
+    const box = $('#commBox');
+    if (!box) return;
+    const c = S.comm;
+    if (c === null) { box.innerHTML = ''; return; }
+    if (c === false) {
+      box.innerHTML = '<h2 class="sec-title">みんなの今日</h2><p class="empty card">Supabase で9回目の SQL を実行すると見られます</p>';
+      return;
+    }
+    const days = Array.isArray(c.days) ? c.days : [];
+    const today = days.find((d) => d.day === c.today) || { users: 0, wins: 0 };
+    const max = Math.max(1, ...days.map((d) => Number(d.users)));
+    let html = '<h2 class="sec-title">みんなの今日</h2><div class="stats-grid comm-grid">'
+      + `<div class="card stat"><span>飲んでいる人</span><b>${Number(today.users)}人</b></div>`
+      + `<div class="card stat"><span>勝った人</span><b>${Number(today.wins)}人</b></div>`
+      + `<div class="card stat"><span>1人あたり</span><b>${c.today_avg_g != null ? fmtG(Number(c.today_avg_g)) : '—'}</b></div>`
+      + '</div><div class="card comm-week"><div class="comm-bars">'
+      + days.map((d) => {
+        const [y, m, dd] = String(d.day).split('-').map(Number);
+        const wd = WD[new Date(y, m - 1, dd).getDay()];
+        const h = Math.round((Number(d.users) / max) * 100);
+        return `<div class="comm-col${d.day === c.today ? ' today' : ''}"><small>${Number(d.users)}</small>`
+          + `<div class="comm-track"><i style="height:${Number(d.users) ? Math.max(6, h) : 0}%"></i></div><span>${wd}</span></div>`;
+      }).join('')
+      + '</div>'
+      + `<p class="comm-note">この7日　自分 <b>${fmtG(Number(c.my_week_g) || 0)}</b>`
+      + `${c.week_avg_g != null ? `・みんなの平均 <b>${fmtG(Number(c.week_avg_g))}</b>` : ''}</p>`
+      + `<p class="comm-note">この30日に記録した人 ${Number(c.members) || 0}人</p></div>`;
+    box.innerHTML = html;
+  }
+
+  // ---------- お知らせ ----------
+  // 新しいものを上に足す。id は日付＋連番
+  const NEWS = [
+    { id: '2026-12-25-2', title: 'みんなの今日・勝った人のお知らせ', body: ['集計タブの上に「みんなの今日」。今日飲んでいる人の数と、1人あたりの量が見られます', '自分との戦いに勝った（WIN）人がいると、お知らせに届きます', '名前を出すかどうかは、設定の「表示名と公開」で選べます。出さないときは「だれか」になります'] },
+    { id: '2026-12-25', title: '＋1・電池・行きたいお店', body: ['その日の記録の右にある「＋1」で、同じお酒をもう1杯足せます', 'カレンダーのマスは電池の形に。ビール3L（純アルコール120g）で満タンです', 'WIN は王冠になりました', 'お店タブに「行きたいお店」。行ったら評価待ちに並びます', 'お店の評価に「好み」を足しました。入れなくても大丈夫です'] },
+    { id: '2026-12-21', title: '見た目を選べるように', body: ['設定の「見た目」で、ビール・黒ビール・端末に合わせるから選べます', '健康タブで体重・血圧・睡眠を記録できます', '設定から記録を CSV で書き出せます'] },
+    { id: '2026-12-20', title: '0.5杯とハイボールの量', body: ['杯数を 0.5杯ずつ入れられます', 'ハイボール・サワーの量を、氷を除いた中身の量にしました'] },
+    { id: '2026-12-19', title: 'ヘルスケアに送る', body: ['iPhone のヘルスケアに飲酒量を送れます。設定の「ヘルスケア」から'] },
+  ];
+  const NEWS_KEY = 'pintfit.newsSeen';
+  function newsUnread() {
+    let seen = '';
+    try { seen = localStorage.getItem(NEWS_KEY) || ''; } catch (_) { /* なくてもよい */ }
+    return NEWS[0].id > seen;
+  }
+  function paintNewsDot() {
+    const nu = newsUnread(), wu = newWins().length > 0;
+    $('#newsDot').hidden = !(nu || wu);
+    $('#newsSegDot').hidden = !nu;
+    $('#winSegDot').hidden = !wu;
+  }
+  function showNewsSeg(seg) {
+    $$('[data-news]').forEach((b) => b.classList.toggle('on', b.dataset.news === seg));
+    $('#winList').hidden = seg !== 'win';
+    $('#newsList').hidden = seg !== 'news';
+    if (seg === 'win') { renderWinList(); markWinsSeen(); }
+    else { try { localStorage.setItem(NEWS_KEY, NEWS[0].id); } catch (_) { /* なくてもよい */ } }
+    paintNewsDot();
+  }
+  $('#newsBtn').addEventListener('click', () => {
+    $('#newsList').innerHTML = NEWS.map((n) => {
+      const [y, m, d] = n.id.split('-').map(Number);
+      return `<article class="news-item"><small>${y}/${m}/${d}</small><h4>${esc(n.title)}</h4>`
+        + `<ul>${n.body.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></article>`;
+    }).join('');
+    // 新しい更新があって WIN に新しいものがなければ、更新から見せる
+    showNewsSeg(newsUnread() && !newWins().length ? 'news' : 'win');
+    showSheet('#newsSheet');
+  });
+  $$('[data-news]').forEach((b) => b.addEventListener('click', () => showNewsSeg(b.dataset.news)));
+  paintNewsDot();
   function publicUrl() {
     return S.profile ? `${location.origin}${location.pathname}?tier=${S.profile.public_token}` : '';
   }
@@ -1791,6 +2027,7 @@
     $('#setEmail').textContent = S.user && S.user.email ? `ログイン中：${S.user.email}` : '';
     $('#pubName').value = S.profile ? S.profile.display_name : '';
     $('#pubToggle').checked = !!(S.profile && S.profile.tier_public);
+    $('#winPubToggle').checked = !!(S.profile && S.profile.win_public);
     $('#pubMsg').className = 'msg';
     $('#pubMsg').textContent = '';
     paintPublic();
@@ -1867,12 +2104,15 @@
     const btn = $('#pubSave');
     btn.disabled = true;
     try {
-      const { data, error } = await sb.from('profiles').upsert({
+      const row = {
         user_id: S.user.id,
         display_name: $('#pubName').value.trim() || '名無しの酒呑み',
         tier_public: $('#pubToggle').checked,
         updated_at: new Date().toISOString(),
-      }).select().single();
+      };
+      // WIN の名前は、出すとき（または前に出していて止めるとき）だけ送る
+      if ($('#winPubToggle').checked || (S.profile && S.profile.win_public)) row.win_public = $('#winPubToggle').checked;
+      const { data, error } = await sb.from('profiles').upsert(row).select().single();
       if (error) throw error;
       S.profile = data;
       $('#pubName').value = data.display_name;
@@ -1880,7 +2120,8 @@
       await loadPublicTiers();
       renderAll();
       m.className = 'msg ok';
-      m.textContent = data.tier_public ? '公開しました' : '非公開にしました';
+      m.textContent = '保存しました';
+      S.commAt = 0;
     } catch (e) {
       m.textContent = msg(e);
     } finally {
