@@ -736,7 +736,7 @@ details.howto summary { font-weight: 700; cursor: pointer; min-height: 40px; dis
   --glass: rgba(36, 25, 17, .96);
 }
 [data-theme="dark"] body { -webkit-font-smoothing: antialiased; }
-[data-theme="dark"] .btn.primary, [data-theme="dark"] .fab, [data-theme="dark"] .line-mark, [data-theme="dark"] .crown,
+[data-theme="dark"] .btn.primary, [data-theme="dark"] .fab, 
 [data-theme="dark"] .tier-A .tier-lbl, [data-theme="dark"] .tier-B .tier-lbl, [data-theme="dark"] .tier-C .tier-lbl, [data-theme="dark"] .tier-D .tier-lbl,
 [data-theme="dark"] .badge.A, [data-theme="dark"] .badge.B, [data-theme="dark"] .badge.C, [data-theme="dark"] .badge.D,
 [data-theme="dark"] .a2hs-title small { color: #22160d; }
@@ -758,19 +758,15 @@ details.howto summary { font-weight: 700; cursor: pointer; min-height: 40px; dis
 [data-theme="dark"] .tab-btn { color: var(--muted); }
 .theme-seg { margin-bottom: 4px; }
 
-/* ---------- カレンダー：王冠 ---------- */
-.crown {
-  display: flex; align-items: flex-end; justify-content: center;
-  width: 34px; height: 22px; margin-top: 1px; padding-bottom: 1.5px;
-  font-size: 9px; font-weight: 800; line-height: 1; letter-spacing: .02em; color: var(--ink);
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 26'%3E%3Cg fill='%23ffd24a'%3E%3Cpath d='M3 25V9l9 4L20 5l8 8 9-4v16z'/%3E%3Ccircle cx='3' cy='6.5' r='2.6'/%3E%3Ccircle cx='20' cy='2.8' r='2.6'/%3E%3Ccircle cx='37' cy='6.5' r='2.6'/%3E%3C/g%3E%3C/svg%3E") center / 100% 100% no-repeat;
+/* ---------- WIN：瓶の王冠 ---------- */
+.crown, .line-mark {
+  display: flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 0; padding: 0;
+  font-weight: 800; line-height: 1; letter-spacing: .02em; color: #3a2410;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M50.0 1.0L56.5 7.0L64.4 3.2L68.9 10.8L77.6 9.5L79.6 18.1L88.3 19.4L87.7 28.2L95.6 32.1L92.4 40.3L98.9 46.3L93.4 53.3L97.8 60.9L90.5 65.9L92.4 74.5L84.0 77.1L83.3 85.9L74.5 85.9L71.3 94.1L62.8 91.6L57.3 98.5L50.0 93.5L42.7 98.5L37.2 91.6L28.7 94.1L25.5 85.9L16.7 85.9L16.0 77.1L7.6 74.5L9.5 65.9L2.2 60.9L6.6 53.3L1.1 46.3L7.6 40.3L4.4 32.1L12.3 28.3L11.7 19.4L20.4 18.1L22.4 9.5L31.1 10.8L35.6 3.2L43.5 7.0Z' fill='%23d99a1e' stroke='%23d99a1e' stroke-width='3' stroke-linejoin='round'/%3E%3Ccircle cx='50' cy='50' r='38' fill='%23ffd24a'/%3E%3Ccircle cx='50' cy='50' r='33' fill='none' stroke='%23e9ad2c' stroke-width='2'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-.line-mark {
-  flex: none; width: 60px; height: 40px; padding-bottom: 4px;
-  display: flex; align-items: flex-end; justify-content: center;
-  border: 0; border-radius: 0; font-size: 15px; line-height: 1;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 26'%3E%3Cg fill='%23ffd24a'%3E%3Cpath d='M3 25V9l9 4L20 5l8 8 9-4v16z'/%3E%3Ccircle cx='3' cy='6.5' r='2.6'/%3E%3Ccircle cx='20' cy='2.8' r='2.6'/%3E%3Ccircle cx='37' cy='6.5' r='2.6'/%3E%3C/g%3E%3C/svg%3E") center / 100% 100% no-repeat;
-}
+.crown { width: 25px; height: 25px; margin-top: 1px; font-size: 7.5px; }
+.line-mark { flex: none; width: 46px; height: 46px; font-size: 12px; }
 
 /* 記録の一覧：＋1 */
 .entry-row { display: flex; align-items: stretch; border-top: 1px solid var(--hair); }
@@ -834,10 +830,11 @@ details.howto summary { font-weight: 700; cursor: pointer; min-height: 40px; dis
 .news-seg .news-dot { top: 8px; right: 10px; }
 .win-item { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--hair); }
 .win-item:first-child { border-top: 0; }
-.win-item .crown { flex: none; width: 44px; height: 28px; font-size: 11px; padding-bottom: 3px; }
+.win-item .crown { flex: none; width: 38px; height: 38px; font-size: 10px; margin: 0; }
 .win-item b { display: block; font-size: 16px; }
 .win-item small { display: block; font-size: 13px; color: var(--muted); }
 .win-item.fresh b::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: #e8553a; vertical-align: middle; }
 .win-lead { margin: 0 0 4px; font-size: 13px; color: var(--muted); }
 .toast { width: max-content; text-align: center; }
 [data-theme="dark"] .day.has .dn { text-shadow: 0 0 2px #120c08, 0 0 6px rgba(18, 12, 8, .9); }
+.day .crown { filter: drop-shadow(0 0 1px rgba(42, 27, 17, .7)); }
