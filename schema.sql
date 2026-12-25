@@ -491,7 +491,8 @@ revoke all on function public.community_stats() from public, anon;
 grant execute on function public.community_stats() to authenticated;
 
 -- この1週間の WIN（名前は、出すと決めた人だけ。自分の分は自分にだけ名前つき）
-create or replace function public.recent_wins()
+drop function if exists public.recent_wins();
+create function public.recent_wins()
 returns table (day date, who text, is_me boolean, last_at timestamptz)
 language plpgsql stable security definer set search_path = ''
 as $$
@@ -520,3 +521,77 @@ end;
 $$;
 revoke all on function public.recent_wins() from public, anon;
 grant execute on function public.recent_wins() to authenticated;
+
+-- =========================================================
+-- 追加（10回目）：勝利のひとこと
+-- ここから下も、何度実行してもエラーになりません
+-- =========================================================
+
+create table if not exists public.win_comments (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  day         date not null,
+  comment     text not null check (char_length(comment) between 1 and 60),
+  updated_at  timestamptz not null default now(),
+  unique (user_id, day)
+);
+alter table public.win_comments enable row level security;
+drop policy if exists "win_comments_select_own" on public.win_comments;
+drop policy if exists "win_comments_insert_own" on public.win_comments;
+drop policy if exists "win_comments_update_own" on public.win_comments;
+drop policy if exists "win_comments_delete_own" on public.win_comments;
+drop policy if exists "win_comments_mfa" on public.win_comments;
+create policy "win_comments_select_own" on public.win_comments for select to authenticated using ((select auth.uid()) = user_id);
+create policy "win_comments_insert_own" on public.win_comments for insert to authenticated with check ((select auth.uid()) = user_id);
+create policy "win_comments_update_own" on public.win_comments for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+create policy "win_comments_delete_own" on public.win_comments for delete to authenticated using ((select auth.uid()) = user_id);
+create policy "win_comments_mfa" on public.win_comments as restrictive for all to authenticated using (public.mfa_ok()) with check (public.mfa_ok());
+grant select, insert, update, delete on public.win_comments to authenticated;
+
+-- 勝った人の一覧に、ひとことを足す（返す列が変わるので作り直す）
+drop function if exists public.recent_wins();
+create function public.recent_wins()
+returns table (day date, who text, is_me boolean, last_at timestamptz, comment text, comment_id uuid)
+language plpgsql stable security definer set search_path = ''
+as $$
+#variable_conflict use_column
+begin
+  if auth.uid() is null or not public.mfa_ok() then raise exception 'not_allowed'; end if;
+  return query
+  select x.day,
+         case when x.user_id = auth.uid() or coalesce(p.win_public, false) then nullif(trim(p.display_name), '') end,
+         x.user_id = auth.uid(),
+         x.last_at,
+         wc.comment,
+         wc.id
+    from (
+      select dr.user_id,
+             ((dr.drunk_at at time zone 'Asia/Tokyo') - interval '5 hours')::date as day,
+             sum(dr.volume_ml * dr.cups * dr.abv / 100.0 * 0.8) as g,
+             max(dr.drunk_at) as last_at
+        from public.drinks dr
+       where dr.drunk_at >= now() - interval '8 days'
+       group by 1, 2
+    ) x
+    left join public.profiles p on p.user_id = x.user_id
+    left join public.win_comments wc on wc.user_id = x.user_id and wc.day = x.day
+   where x.g >= 119.999
+   order by x.last_at desc
+   limit 50;
+end;
+$$;
+revoke all on function public.recent_wins() from public, anon;
+grant execute on function public.recent_wins() to authenticated;
+
+-- 管理者：ふさわしくないひとことを消す
+create or replace function public.admin_delete_win_comment(p_id uuid)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if not public.is_admin() then raise exception 'not_admin'; end if;
+  delete from public.win_comments where id = p_id;
+end;
+$$;
+revoke all on function public.admin_delete_win_comment(uuid) from public, anon;
+grant execute on function public.admin_delete_win_comment(uuid) to authenticated;

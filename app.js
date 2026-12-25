@@ -140,7 +140,7 @@
   const S = {
     user: null,
     drinks: [],
-    shops: [], wishes: [], editWish: null, comm: null, wins: null, commAt: 0,
+    shops: [], wishes: [], editWish: null, comm: null, wins: null, commAt: 0, winCmts: new Map(),
     conditions: new Map(), // 飲んだ日 → 翌日の二日酔い（0〜3）
     hkSent: {}, // 飲んだ日 → ヘルスケアに送った量 { sent: g, last: 最後に送った g }
     hkRemote: false, // 送った量を Supabase に保存できるか
@@ -183,6 +183,7 @@
     if (/Email not confirmed/i.test(m)) return 'メールアドレスの確認が済んでいません';
     if (/rate limit|too many/i.test(m)) return 'しばらく待ってからお試しください';
     if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return '通信に失敗しました';
+    if (/win_comments/i.test(m)) return '勝利のひとことを使うには、Supabase で10回目の SQL を実行してください';
     if (/wish_shops/i.test(m)) return '行きたいお店を使うには、Supabase で8回目の SQL を実行してください';
     if (/score_fav/i.test(m)) return '好みを入れるには、Supabase で8回目の SQL を実行してください';
     if (/win_public/i.test(m)) return 'WIN の名前を出すには、Supabase で9回目の SQL を実行してください';
@@ -327,7 +328,7 @@
   async function setUser(user) {
     if (!user) {
       S.user = null;
-      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false; S.conditions = new Map(); S.hkSent = {}; S.hkRemote = false; S.body = []; S.wishes = []; S.comm = null; S.wins = null; S.commAt = 0;
+      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false; S.conditions = new Map(); S.hkSent = {}; S.hkRemote = false; S.body = []; S.wishes = []; S.comm = null; S.wins = null; S.commAt = 0; S.winCmts = new Map();
       $('#authPw').value = '';
       closeSheets();
       showView('#authView');
@@ -435,6 +436,10 @@
     }
     try { S.body = await fetchAll('body_logs', 'day'); } catch (_) { S.body = []; }
     try { S.wishes = await fetchAll('wish_shops', 'created_at'); } catch (_) { S.wishes = []; }
+    try {
+      const wc = await fetchAll('win_comments', 'day');
+      S.winCmts = new Map(wc.map((x) => [x.day, x]));
+    } catch (_) { S.winCmts = new Map(); }
     try {
       const { data, error } = await sb.from('profiles').select('*').maybeSingle();
       S.profile = error ? null : data;
@@ -597,7 +602,8 @@
       const lp = Math.min(100, (v.g / LINE_G) * 100);
       html += `<div class="line-box${won ? ' won' : ''}">${won ? '<span class="line-mark">WIN</span>' : ''}`
         + `<div class="line-body"><div class="meter-bar"><i style="width:${lp}%"></i></div>`
-        + `<p>ビール換算 <b>${fmtMl(beerMl(v.g))}</b> ／ WINライン ${LINE_L}L</p></div></div>`;
+        + `<p>ビール換算 <b>${fmtMl(beerMl(v.g))}</b> ／ WINライン ${LINE_L}L</p>`
+        + (won ? winCmtHtml(S.sel) : '') + '</div></div>';
       if (v.g > 0 && S.sel < todayKey()) html += `<div class="cond-box"><p>翌朝の二日酔い</p>${condChips(S.sel)}</div>`;
       html += hkBoxHtml(S.sel, v);
       const items = v.items.slice().sort(byTime);
@@ -615,7 +621,14 @@
     html += `<button type="button" class="add-day" id="addForDay">＋ この日に記録</button>`;
     $('#dayPanel').innerHTML = html;
   }
+  function winCmtHtml(day) {
+    const c = S.winCmts.get(day);
+    return c
+      ? `<button type="button" class="win-cmt" data-win-cmt>「${esc(c.comment)}」<span>直す</span></button>`
+      : '<button type="button" class="win-cmt add" data-win-cmt>＋ 勝利のひとこと</button>';
+  }
   $('#dayPanel').addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-win-cmt]')) { openWinCmt(S.sel); return; }
     const p = ev.target.closest('[data-plus]');
     if (p) { plusOne(p); return; }
     const e = ev.target.closest('[data-drink]');
@@ -1758,6 +1771,48 @@
     closeSheets(); renderAll(); toast('削除しました');
   });
 
+  // ---------- 勝利のひとこと ----------
+  let winDay = null;
+  function openWinCmt(day) {
+    winDay = day;
+    const c = S.winCmts.get(day);
+    const d = parseYmd(day);
+    $('#winDayLabel').textContent = `${d.getMonth() + 1}月${d.getDate()}日（${WD[d.getDay()]}）の WIN`;
+    $('#winText').value = c ? c.comment : '';
+    $('#winRemove').hidden = !c;
+    $('#winMsg').className = 'msg'; $('#winMsg').textContent = '';
+    showSheet('#winSheet');
+  }
+  $('#winForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const m = $('#winMsg');
+    const text = $('#winText').value.trim().replace(/\s+/g, ' ');
+    if (!text) { m.textContent = 'ひとことを入れてください'; return; }
+    const btn = $('#winSave'); btn.disabled = true;
+    try {
+      const { data, error } = await sb.from('win_comments')
+        .upsert({ user_id: S.user.id, day: winDay, comment: text, updated_at: new Date().toISOString() }, { onConflict: 'user_id,day' })
+        .select().single();
+      if (error) throw error;
+      S.winCmts.set(winDay, data);
+      S.commAt = 0; loadCommunity(false);
+      closeSheets(); renderAll(); toast('保存しました');
+    } catch (e) {
+      m.textContent = msg(e);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  $('#winRemove').addEventListener('click', async () => {
+    const c = S.winCmts.get(winDay);
+    if (!c || !confirm('ひとことを消しますか？')) return;
+    const { error } = await sb.from('win_comments').delete().eq('id', c.id);
+    if (error) { $('#winMsg').textContent = msg(error); return; }
+    S.winCmts.delete(winDay);
+    S.commAt = 0; loadCommunity(false);
+    closeSheets(); renderAll(); toast('消しました');
+  });
+
   // ---------- 行きたいお店 ----------
   function openWish(w) {
     S.editWish = w;
@@ -1806,6 +1861,17 @@
 
   // ---------- 設定 ----------
   $('#settingsBtn').addEventListener('click', openSettings);
+  // ロゴを押すと、今日のカレンダーに戻って読み直す
+  $('#homeBtn').addEventListener('click', () => {
+    closeSheets();
+    const t = todayKey(); const d = parseYmd(t);
+    S.sel = t; S.calY = d.getFullYear(); S.calM = d.getMonth();
+    const cal = document.querySelector('.tab-btn[data-tab="cal"]');
+    if (cal) cal.click();
+    window.scrollTo(0, 0);
+    S.commAt = 0;
+    loadData();
+  });
 
   // ---------- みんなの集計・WIN のお知らせ ----------
   // 他の人の記録そのものは受け取らない。人数・平均と、名前を出すと決めた人の名前だけ
@@ -1857,7 +1923,10 @@
       const [, m, d] = String(w.day).split('-').map(Number);
       const fresh = !w.is_me && String(w.last_at) > seen;
       return `<div class="win-item${fresh ? ' fresh' : ''}"><span class="crown">WIN</span>`
-        + `<span><b>${esc(whoOf(w))}</b><small>${m}/${d} の夜、自分との戦いに勝利</small></span></div>`;
+        + `<span class="win-body"><b>${esc(whoOf(w))}</b><small>${m}/${d} の夜、自分との戦いに勝利</small>`
+        + (w.comment ? `<q>${esc(w.comment)}</q>` : '')
+        + (w.comment && S.isAdmin && !w.is_me ? `<button type="button" class="link-btn danger-link" data-cmt-del="${esc(w.comment_id)}">ひとことを消す</button>` : '')
+        + '</span></div>';
     }).join('');
   }
   function renderComm() {
@@ -1894,6 +1963,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2026-12-25-3', title: 'ロゴでホームへ・勝利のひとこと', body: ['上の「Pintfit」を押すと、今日のカレンダーに戻って読み直します', 'WIN した日に、その日の画面から「勝利のひとこと」を入れられます。お知らせの「勝った人」に出ます'] },
     { id: '2026-12-25-2', title: 'みんなの今日・勝った人のお知らせ', body: ['集計タブの上に「みんなの今日」。今日飲んでいる人の数と、1人あたりの量が見られます', '自分との戦いに勝った（WIN）人がいると、お知らせに届きます', '名前を出すかどうかは、設定の「表示名と公開」で選べます。出さないときは「だれか」になります'] },
     { id: '2026-12-25', title: '＋1・王冠・行きたいお店', body: ['その日の記録の右にある「＋1」で、同じお酒をもう1杯足せます', 'カレンダーのマスは、ビール3L（純アルコール120g）でいっぱいになるようにしました', 'WIN は瓶ビールの王冠の形になりました', 'お店タブに「行きたいお店」。行ったら評価待ちに並びます', 'お店の評価に「好み」を足しました。入れなくても大丈夫です'] },
     { id: '2026-12-21', title: '見た目を選べるように', body: ['設定の「見た目」で、ビール・黒ビール・端末に合わせるから選べます', '健康タブで体重・血圧・睡眠を記録できます', '設定から記録を CSV で書き出せます'] },
@@ -1931,6 +2001,16 @@
     showSheet('#newsSheet');
   });
   $$('[data-news]').forEach((b) => b.addEventListener('click', () => showNewsSeg(b.dataset.news)));
+  // 管理者：ふさわしくないひとことを消す
+  $('#winList').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('[data-cmt-del]');
+    if (!b || !confirm('このひとことを消しますか？')) return;
+    b.disabled = true;
+    const { error } = await sb.rpc('admin_delete_win_comment', { p_id: b.dataset.cmtDel });
+    if (error) { toast(msg(error)); b.disabled = false; return; }
+    S.wins = S.wins.map((w) => (w.comment_id === b.dataset.cmtDel ? { ...w, comment: null, comment_id: null } : w));
+    renderWinList(); toast('消しました');
+  });
   paintNewsDot();
   function publicUrl() {
     return S.profile ? `${location.origin}${location.pathname}?tier=${S.profile.public_token}` : '';
@@ -2495,6 +2575,10 @@
   // ---------- 公開ティア表（ログインなしで見る画面） ----------
   async function showPublic() {
     showView('#publicView');
+    try {
+      const { data } = await sb.auth.getSession();
+      if (data && data.session) $('#pubCta').textContent = 'カレンダーに戻る';
+    } catch (_) { /* そのまま */ }
     const fail = (text) => { $('#pubTitle').textContent = text; $('#pubBoard').hidden = true; };
     try {
       const { data, error } = await sb.rpc('get_public_tier', { p_token: PUBLIC_TOKEN });
