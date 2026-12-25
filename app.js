@@ -1303,6 +1303,8 @@
   // ---------- ホーム画面に追加（端末ごとの案内） ----------
   const UA = navigator.userAgent;
   const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  // ホーム画面から開いたアプリでは別タブが開けず戻れなくなるので、同じ画面で開く
+  const newTab = () => (isStandalone() ? '' : ' target="_blank" rel="noopener"');
   function deviceKind() {
     if (/\bLine\//i.test(UA)) return 'line';
     if (/Instagram|FBAN|FBAV|Twitter|; wv\)/i.test(UA)) return 'inapp';
@@ -1601,7 +1603,7 @@
     $('#publicTiersBox').hidden = !pt.length;
     $('#publicTiersList').innerHTML = pt.map((t) => {
       const mine = S.profile && S.profile.public_token === t.public_token;
-      return `<a class="card shop-card pub-item" href="?tier=${encodeURIComponent(t.public_token)}" target="_blank" rel="noopener">`
+      return `<a class="card shop-card pub-item" href="?tier=${encodeURIComponent(t.public_token)}"${newTab()}>`
         + `<span class="info"><b>${esc(t.display_name)}${mine ? '（自分）' : ''}</b><small>${Number(t.shop_count)}軒のティア表</small></span>`
         + '<span class="rate-btn">見る</span></a>';
     }).join('');
@@ -1882,17 +1884,7 @@
 
   // ---------- 設定 ----------
   $('#settingsBtn').addEventListener('click', openSettings);
-  // ロゴを押すと、今日のカレンダーに戻って読み直す
-  $('#homeBtn').addEventListener('click', () => {
-    closeSheets();
-    const t = todayKey(); const d = parseYmd(t);
-    S.sel = t; S.calY = d.getFullYear(); S.calM = d.getMonth();
-    const cal = document.querySelector('.tab-btn[data-tab="cal"]');
-    if (cal) cal.click();
-    window.scrollTo(0, 0);
-    S.commAt = 0;
-    loadData();
-  });
+  // ロゴは「./」へのふつうのリンク。押すとアプリを読み直して、今日のカレンダーから始まる
 
   // ---------- みんなの集計・WIN のお知らせ ----------
   // 他の人の記録そのものは受け取らない。人数・平均と、名前を出すと決めた人の名前だけ
@@ -2175,7 +2167,7 @@
       const list = tr.data || [];
       $('#adminTiers').innerHTML = list.length ? list.map((t) => `<div class="card admin-tier" data-token="${esc(t.public_token)}">`
         + `<div class="info"><b>${esc(t.display_name)}</b><small>${Number(t.shop_count)}軒・${mdOf(new Date(t.updated_at))} 更新</small></div>`
-        + `<div class="admin-actions"><a class="btn link-as-btn" href="?tier=${encodeURIComponent(t.public_token)}" target="_blank" rel="noopener">見る</a>`
+        + `<div class="admin-actions"><a class="btn link-as-btn" href="?tier=${encodeURIComponent(t.public_token)}"${newTab()}>見る</a>`
         + '<button type="button" class="btn" data-hide>非公開にする</button>'
         + '<button type="button" class="btn" data-hide-name>名前も戻して非公開</button></div></div>').join('')
         : '<p class="empty card">公開中のティア表はありません</p>';
