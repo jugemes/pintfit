@@ -762,8 +762,10 @@ details.howto summary { font-weight: 700; cursor: pointer; min-height: 40px; dis
 .crown, .line-mark {
   display: flex; align-items: center; justify-content: center;
   border: 0; border-radius: 0; padding: 0;
-  font-weight: 800; line-height: 1; letter-spacing: .02em; color: #3a2410;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M50.0 1.0L56.5 7.0L64.4 3.2L68.9 10.8L77.6 9.5L79.6 18.1L88.3 19.4L87.7 28.2L95.6 32.1L92.4 40.3L98.9 46.3L93.4 53.3L97.8 60.9L90.5 65.9L92.4 74.5L84.0 77.1L83.3 85.9L74.5 85.9L71.3 94.1L62.8 91.6L57.3 98.5L50.0 93.5L42.7 98.5L37.2 91.6L28.7 94.1L25.5 85.9L16.7 85.9L16.0 77.1L7.6 74.5L9.5 65.9L2.2 60.9L6.6 53.3L1.1 46.3L7.6 40.3L4.4 32.1L12.3 28.3L11.7 19.4L20.4 18.1L22.4 9.5L31.1 10.8L35.6 3.2L43.5 7.0Z' fill='%23d99a1e' stroke='%23d99a1e' stroke-width='3' stroke-linejoin='round'/%3E%3Ccircle cx='50' cy='50' r='38' fill='%23ffd24a'/%3E%3Ccircle cx='50' cy='50' r='33' fill='none' stroke='%23e9ad2c' stroke-width='2'/%3E%3C/svg%3E") center / contain no-repeat;
+  font-weight: 900; line-height: 1; letter-spacing: .04em;
+  /* ふたに刷ったインクのように：少し透ける茶色と、刻印のような細い光 */
+  color: rgba(122, 58, 6, .82); text-shadow: 0 .5px 0 rgba(255, 246, 214, .55);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3CradialGradient id='g' cx='.4' cy='.35' r='.7'%3E%3Cstop offset='0' stop-color='%23ffe48a'/%3E%3Cstop offset='1' stop-color='%23f0bd35'/%3E%3C/radialGradient%3E%3C/defs%3E%3Cpath d='M50.0 2.0L56.4 7.5L64.1 4.1L68.7 11.3L77.0 10.3L79.2 18.5L87.5 20.1L87.2 28.5L94.7 32.5L91.9 40.4L97.9 46.4L92.9 53.2L96.8 60.7L90.0 65.7L91.6 74.0L83.6 76.8L82.6 85.2L74.2 85.5L70.8 93.2L62.7 91.1L57.2 97.5L50.0 93.0L42.8 97.5L37.3 91.1L29.2 93.2L25.8 85.5L17.4 85.2L16.4 76.8L8.4 74.0L10.0 65.7L3.2 60.7L7.1 53.2L2.1 46.4L8.1 40.4L5.3 32.5L12.8 28.5L12.5 20.1L20.8 18.5L23.0 10.3L31.3 11.3L35.9 4.1L43.6 7.5Z' fill='%23d99a1e' stroke='%238a5a12' stroke-width='2.5' stroke-linejoin='round'/%3E%3Ccircle cx='50' cy='50' r='38' fill='url(%23g)'/%3E%3Ccircle cx='50' cy='50' r='34' fill='none' stroke='%23c98a1c' stroke-opacity='.55' stroke-width='1.6'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 .crown { width: 25px; height: 25px; margin-top: 1px; font-size: 7.5px; }
 .line-mark { flex: none; width: 46px; height: 46px; font-size: 12px; }
@@ -837,4 +839,3 @@ details.howto summary { font-weight: 700; cursor: pointer; min-height: 40px; dis
 .win-lead { margin: 0 0 4px; font-size: 13px; color: var(--muted); }
 .toast { width: max-content; text-align: center; }
 [data-theme="dark"] .day.has .dn { text-shadow: 0 0 2px #120c08, 0 0 6px rgba(18, 12, 8, .9); }
-.day .crown { filter: drop-shadow(0 0 1px rgba(42, 27, 17, .7)); }
