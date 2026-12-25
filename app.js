@@ -140,7 +140,7 @@
   const S = {
     user: null,
     drinks: [],
-    shops: [], wishes: [], editWish: null, comm: null, wins: null, commAt: 0, winCmts: new Map(), ready: {},
+    shops: [], wishes: [], editWish: null, comm: null, wins: null, commAt: 0, winCmts: new Map(), ready: {}, ann: [],
     conditions: new Map(), // 飲んだ日 → 翌日の二日酔い（0〜3）
     hkSent: {}, // 飲んだ日 → ヘルスケアに送った量 { sent: g, last: 最後に送った g }
     hkRemote: false, // 送った量を Supabase に保存できるか
@@ -339,7 +339,7 @@
   async function setUser(user) {
     if (!user) {
       S.user = null;
-      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false; S.conditions = new Map(); S.hkSent = {}; S.hkRemote = false; S.body = []; S.wishes = []; S.comm = null; S.wins = null; S.commAt = 0; S.winCmts = new Map(); S.ready = {};
+      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false; S.conditions = new Map(); S.hkSent = {}; S.hkRemote = false; S.body = []; S.wishes = []; S.comm = null; S.wins = null; S.commAt = 0; S.winCmts = new Map(); S.ready = {}; S.ann = [];
       $('#authPw').value = '';
       closeSheets();
       showView('#authView');
@@ -451,6 +451,11 @@
       const wc = await fetchAll('win_comments', 'day');
       S.winCmts = new Map(wc.map((x) => [x.day, x])); S.ready.wcmt = true;
     } catch (e) { S.winCmts = new Map(); S.ready.wcmt = !isMissing(e); }
+    try {
+      const { data, error } = await sb.from('announcements').select('*').order('created_at', { ascending: false }).limit(30);
+      S.ann = error || !Array.isArray(data) ? [] : data;
+    } catch (_) { S.ann = []; }
+    paintNewsDot();
     // 列があるかどうかは、その列だけを 1 行読んでみて確かめる
     const hasCol = async (t, col) => {
       try { const { error } = await sb.from(t).select(col).limit(1); return !(error && isMissing(error)); } catch (_) { return true; }
@@ -1985,10 +1990,22 @@
     { id: '2026-12-19', title: 'ヘルスケアに送る', body: ['iPhone のヘルスケアに飲酒量を送れます。設定の「ヘルスケア」から'] },
   ];
   const NEWS_KEY = 'pintfit.newsSeen';
+  const ANN_KEY = 'pintfit.annSeen';
+  const lsGet = (k) => { try { return localStorage.getItem(k) || ''; } catch (_) { return ''; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) { /* なくてもよい */ } };
   function newsUnread() {
-    let seen = '';
-    try { seen = localStorage.getItem(NEWS_KEY) || ''; } catch (_) { /* なくてもよい */ }
-    return NEWS[0].id > seen;
+    const annTop = S.ann.length ? String(S.ann[0].created_at) : '';
+    return NEWS[0].id > lsGet(NEWS_KEY) || annTop > lsGet(ANN_KEY);
+  }
+  function markNewsSeen() {
+    lsSet(NEWS_KEY, NEWS[0].id);
+    if (S.ann.length) lsSet(ANN_KEY, String(S.ann[0].created_at));
+  }
+  // アプリに書いた更新と、管理者メニューから出したお知らせを、新しい順に並べる
+  function newsItems() {
+    const fixed = NEWS.map((n) => { const [y, m, d] = n.id.split('-').map(Number); return { t: new Date(y, m - 1, d, 12).getTime(), title: n.title, body: n.body }; });
+    const ann = S.ann.map((a) => ({ t: new Date(a.created_at).getTime(), title: a.title, body: String(a.body).split(/\n+/).map((x) => x.trim()).filter(Boolean) }));
+    return ann.concat(fixed).sort((a, b) => b.t - a.t);
   }
   function paintNewsDot() {
     const nu = newsUnread(), wu = newWins().length > 0;
@@ -2002,13 +2019,13 @@
     $('#winList').hidden = seg !== 'win';
     $('#newsList').hidden = seg !== 'news';
     if (seg === 'win') { renderWinList(); markWinsSeen(); }
-    else { try { localStorage.setItem(NEWS_KEY, NEWS[0].id); } catch (_) { /* なくてもよい */ } }
+    else markNewsSeen();
     paintNewsDot();
   }
   $('#newsBtn').addEventListener('click', () => {
-    $('#newsList').innerHTML = NEWS.map((n) => {
-      const [y, m, d] = n.id.split('-').map(Number);
-      return `<article class="news-item"><small>${y}/${m}/${d}</small><h4>${esc(n.title)}</h4>`
+    $('#newsList').innerHTML = newsItems().map((n) => {
+      const d = new Date(n.t);
+      return `<article class="news-item"><small>${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}</small><h4>${esc(n.title)}</h4>`
         + `<ul>${n.body.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></article>`;
     }).join('');
     // 新しい更新があって WIN に新しいものがなければ、更新から見せる
@@ -2139,7 +2156,120 @@
     loadAdminPanel();
   });
   $('#adminReload').addEventListener('click', () => loadAdminPanel());
+  $$('[data-admin-tab]').forEach((b) => b.addEventListener('click', () => {
+    $$('[data-admin-tab]').forEach((x) => x.classList.toggle('on', x === b));
+    $$('[data-admin-pane]').forEach((x) => { x.hidden = x.dataset.adminPane !== b.dataset.adminTab; });
+  }));
+  // 管理者メニュー：1つの欄の読み込みに失敗しても、ほかの欄は出す
+  const adminFail = (e) => {
+    const m = String((e && e.message) || '');
+    return `<p class="hint">${esc(/not_admin/.test(m) ? '管理者として確認できませんでした' : /11回目/.test(m) ? m : msg(e))}</p>`;
+  };
+  async function adminRpc(name, args) {
+    const { data, error } = await sb.rpc(name, args || {});
+    if (error) throw (/Could not find the function/i.test(String(error.message)) ? new Error('Supabase で11回目の SQL を実行すると見られます') : error);
+    return data || [];
+  }
+  function miniChart(rows, key, label) {
+    const max = Math.max(1, ...rows.map((r) => Number(r[key])));
+    const total = rows.reduce((a, r) => a + Number(r[key]), 0);
+    return `<div class="mini"><div class="mini-head"><span>${label}</span><b>${total.toLocaleString('ja-JP')}</b></div><div class="mini-bars">`
+      + rows.map((r) => `<i style="height:${Number(r[key]) ? Math.max(4, Math.round((Number(r[key]) / max) * 100)) : 0}%" title="${esc(String(r.day))} ${Number(r[key])}"></i>`).join('')
+      + `</div></div>`;
+  }
+  async function loadAdminExtras() {
+    const daily = $('#adminDaily'), top = $('#adminTopShops'), named = $('#adminNamed'), cmts = $('#adminCmts'), ann = $('#adminAnn'), setup = $('#adminSetup');
+    [daily, top, named, cmts, ann, setup].forEach((el) => { el.innerHTML = '<p class="hint">読み込んでいます…</p>'; });
+    await Promise.all([
+      adminRpc('admin_daily', { p_days: 30 }).then((rows) => {
+        if (!rows.length) { daily.innerHTML = '<p class="hint">まだありません</p>'; return; }
+        const f = (k) => { const [, m, d] = String(rows[k].day).split('-').map(Number); return `${m}/${d}`; };
+        daily.innerHTML = miniChart(rows, 'active_users', '記録した人（日ごと・のべ）') + miniChart(rows, 'drinks', '記録の件数') + miniChart(rows, 'new_users', '新しく登録した人')
+          + `<div class="mini-axis"><span>${f(0)}</span><span>${f(rows.length - 1)}</span></div>`;
+      }).catch((e) => { daily.innerHTML = adminFail(e); }),
+      adminRpc('admin_top_shops').then((rows) => {
+        top.innerHTML = rows.length ? '<div class="card admin-list">' + rows.map((r, i) => `<div class="admin-row"><span class="rank">${i + 1}</span><b>${esc(r.name)}</b><small>${Number(r.users)}人・平均 ${Number(r.avg_score).toFixed(1)}</small></div>`).join('') + '</div>'
+          : '<p class="empty card">まだありません</p>';
+      }).catch((e) => { top.innerHTML = adminFail(e); }),
+      adminRpc('admin_named_users').then((rows) => {
+        named.innerHTML = rows.length ? rows.map((r) => `<div class="card admin-tier" data-ptoken="${esc(r.public_token)}"><div class="info"><b>${esc(r.display_name)}</b>`
+          + `<small>${[r.tier_public ? 'ティア表を公開' : '', r.win_public ? 'お知らせに名前を出す' : ''].filter(Boolean).join('・')}</small></div>`
+          + '<div class="admin-actions"><button type="button" class="btn" data-reset-name>名前を戻す</button><button type="button" class="btn" data-reset-hide>名前を戻して非公開</button></div></div>').join('')
+          : '<p class="empty card">いません</p>';
+      }).catch((e) => { named.innerHTML = adminFail(e); }),
+      adminRpc('admin_win_comments').then((rows) => {
+        cmts.innerHTML = rows.length ? rows.map((r) => { const [, m, d] = String(r.day).split('-').map(Number);
+          return `<div class="card admin-tier" data-cmt-id="${esc(r.id)}"><div class="info"><b>「${esc(r.comment)}」</b><small>${esc(r.who)}・${m}/${d} の WIN</small></div>`
+            + '<div class="admin-actions one"><button type="button" class="btn" data-cmt-remove>消す</button></div></div>'; }).join('')
+          : '<p class="empty card">ありません</p>';
+      }).catch((e) => { cmts.innerHTML = adminFail(e); }),
+      sb.from('announcements').select('*').order('created_at', { ascending: false }).limit(50).then(({ data, error }) => {
+        if (error) { ann.innerHTML = adminFail(isMissing(error) ? new Error('Supabase で11回目の SQL を実行すると使えます') : error); return; }
+        S.ann = data || [];
+        ann.innerHTML = S.ann.length ? S.ann.map((a) => { const d = new Date(a.created_at);
+          return `<div class="card admin-tier" data-ann-id="${esc(a.id)}"><div class="info"><b>${esc(a.title)}</b><small>${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${hm(d)}</small>`
+            + `<p class="ann-body">${esc(a.body).replace(/\n/g, '<br>')}</p></div>`
+            + '<div class="admin-actions one"><button type="button" class="btn" data-ann-remove>消す</button></div></div>'; }).join('')
+          : '<p class="empty card">まだありません</p>';
+      }).catch((e) => { ann.innerHTML = adminFail(e); }),
+      adminRpc('admin_setup_status').then((rows) => {
+        setup.innerHTML = rows.map((r) => `<div class="setup-row${r.ok ? ' ok' : ''}"><span>${Number(r.part)}回目</span><b>${esc(r.label)}</b><em>${r.ok ? '実行済み' : 'まだ'}</em></div>`).join('');
+      }).catch((e) => { setup.innerHTML = adminFail(e); }),
+    ]);
+  }
+  // 見回り：名前を戻す・非公開にする
+  $('#adminNamed').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('[data-reset-name], [data-reset-hide]');
+    if (!b) return;
+    const card = b.closest('[data-ptoken]');
+    const name = card.querySelector('b').textContent;
+    const hide = b.matches('[data-reset-hide]');
+    if (!confirm(hide ? `「${name}」の表示名を「名無しの酒呑み」に戻し、ティア表もお知らせの名前も出さないようにしますか？` : `「${name}」の表示名を「名無しの酒呑み」に戻しますか？`)) return;
+    b.disabled = true;
+    try {
+      await adminRpc('admin_reset_profile', { p_token: card.dataset.ptoken, p_reset_name: true, p_hide: hide });
+      toast('直しました'); await loadPublicTiers(); loadAdminPanel();
+    } catch (e) { $('#adminMsg').textContent = msg(e); b.disabled = false; }
+  });
+  $('#adminCmts').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('[data-cmt-remove]');
+    if (!b) return;
+    const card = b.closest('[data-cmt-id]');
+    if (!confirm('このひとことを消しますか？')) return;
+    b.disabled = true;
+    try {
+      await adminRpc('admin_delete_win_comment', { p_id: card.dataset.cmtId });
+      card.remove(); toast('消しました'); S.commAt = 0; loadCommunity(false);
+    } catch (e) { $('#adminMsg').textContent = msg(e); b.disabled = false; }
+  });
+  // 運営からのお知らせ
+  $('#annPost').addEventListener('click', async () => {
+    const m = $('#annMsg'); m.className = 'msg'; m.textContent = '';
+    const title = $('#annTitle').value.trim(), body = $('#annBody').value.trim();
+    if (!title || !body) { m.textContent = '見出しと本文を入れてください'; return; }
+    if (!confirm(`「${title}」を全員のお知らせに出しますか？`)) return;
+    const btn = $('#annPost'); btn.disabled = true;
+    try {
+      await adminRpc('admin_post_announcement', { p_title: title, p_body: body });
+      $('#annTitle').value = ''; $('#annBody').value = '';
+      m.className = 'msg ok'; m.textContent = '出しました';
+      await loadAdminExtras(); paintNewsDot();
+    } catch (e) { m.textContent = msg(e); } finally { btn.disabled = false; }
+  });
+  $('#adminAnn').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('[data-ann-remove]');
+    if (!b) return;
+    const card = b.closest('[data-ann-id]');
+    if (!confirm(`「${card.querySelector('b').textContent}」を消しますか？`)) return;
+    b.disabled = true;
+    try {
+      await adminRpc('admin_delete_announcement', { p_id: card.dataset.annId });
+      S.ann = S.ann.filter((a) => a.id !== card.dataset.annId);
+      card.remove(); toast('消しました'); paintNewsDot();
+    } catch (e) { $('#adminMsg').textContent = msg(e); b.disabled = false; }
+  });
   async function loadAdminPanel() {
+    loadAdminExtras();
     const m = $('#adminMsg');
     m.className = 'msg'; m.textContent = '';
     $('#adminStats').innerHTML = '<p class="hint">読み込んでいます…</p>';

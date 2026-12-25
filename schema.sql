@@ -595,3 +595,176 @@ end;
 $$;
 revoke all on function public.admin_delete_win_comment(uuid) from public, anon;
 grant execute on function public.admin_delete_win_comment(uuid) to authenticated;
+
+-- =========================================================
+-- 追加（11回目）：管理者メニューの強化
+-- （利用の推移・見回り・運営からのお知らせ・SQL の準備状況・よく評価されているお店）
+-- ここから下も、何度実行してもエラーになりません
+-- =========================================================
+
+-- 利用の推移（日ごと・日本時間）。人数と件数だけ
+create or replace function public.admin_daily(p_days integer default 30)
+returns table (day date, new_users bigint, active_users bigint, drinks bigint)
+language plpgsql stable security definer set search_path = ''
+as $$
+#variable_conflict use_column
+declare
+  v_today date := (now() at time zone 'Asia/Tokyo')::date;
+  v_days integer := least(greatest(coalesce(p_days, 30), 7), 90);
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  return query
+  select s.d::date,
+         (select count(*) from auth.users u where (u.created_at at time zone 'Asia/Tokyo')::date = s.d::date),
+         (select count(distinct dr.user_id) from public.drinks dr where (dr.created_at at time zone 'Asia/Tokyo')::date = s.d::date),
+         (select count(*) from public.drinks dr where (dr.created_at at time zone 'Asia/Tokyo')::date = s.d::date)
+    from generate_series(v_today - (v_days - 1), v_today, interval '1 day') as s(d)
+   order by 1;
+end;
+$$;
+revoke all on function public.admin_daily(integer) from public, anon;
+grant execute on function public.admin_daily(integer) to authenticated;
+
+-- 名前を出している人（ティア表かお知らせで）
+create or replace function public.admin_named_users()
+returns table (public_token uuid, display_name text, tier_public boolean, win_public boolean, updated_at timestamptz)
+language plpgsql stable security definer set search_path = ''
+as $$
+#variable_conflict use_column
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  return query
+  select p.public_token, p.display_name, p.tier_public, coalesce(p.win_public, false), p.updated_at
+    from public.profiles p
+   where p.tier_public or coalesce(p.win_public, false)
+   order by p.updated_at desc
+   limit 300;
+end;
+$$;
+revoke all on function public.admin_named_users() from public, anon;
+grant execute on function public.admin_named_users() to authenticated;
+
+-- 名前を元に戻す・名前を出すのをやめさせる
+create or replace function public.admin_reset_profile(p_token uuid, p_reset_name boolean, p_hide boolean)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  update public.profiles
+     set display_name = case when p_reset_name then '名無しの酒呑み' else display_name end,
+         tier_public  = case when p_hide then false else tier_public end,
+         win_public   = case when p_hide then false else win_public end,
+         updated_at   = now()
+   where public_token = p_token;
+end;
+$$;
+revoke all on function public.admin_reset_profile(uuid, boolean, boolean) from public, anon;
+grant execute on function public.admin_reset_profile(uuid, boolean, boolean) to authenticated;
+
+-- 勝利のひとことの見回り（この30日）
+create or replace function public.admin_win_comments()
+returns table (id uuid, day date, comment text, who text, updated_at timestamptz)
+language plpgsql stable security definer set search_path = ''
+as $$
+#variable_conflict use_column
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  return query
+  select wc.id, wc.day, wc.comment, coalesce(nullif(trim(p.display_name), ''), '名前なし'), wc.updated_at
+    from public.win_comments wc
+    left join public.profiles p on p.user_id = wc.user_id
+   where wc.updated_at >= now() - interval '30 days'
+   order by wc.updated_at desc
+   limit 200;
+end;
+$$;
+revoke all on function public.admin_win_comments() from public, anon;
+grant execute on function public.admin_win_comments() to authenticated;
+
+-- 運営からのお知らせ（だれでも読める。書けるのは管理者だけ）
+create table if not exists public.announcements (
+  id          uuid primary key default gen_random_uuid(),
+  title       text not null check (char_length(title) between 1 and 60),
+  body        text not null check (char_length(body) between 1 and 1000),
+  created_at  timestamptz not null default now(),
+  created_by  uuid default auth.uid() references auth.users(id) on delete set null
+);
+alter table public.announcements enable row level security;
+drop policy if exists "announcements_read" on public.announcements;
+create policy "announcements_read" on public.announcements for select to authenticated using (true);
+revoke all on public.announcements from anon;
+grant select on public.announcements to authenticated;
+
+create or replace function public.admin_post_announcement(p_title text, p_body text)
+returns uuid
+language plpgsql security definer set search_path = ''
+as $$
+declare v_id uuid;
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  insert into public.announcements (title, body, created_by) values (trim(p_title), trim(p_body), auth.uid()) returning id into v_id;
+  return v_id;
+end;
+$$;
+revoke all on function public.admin_post_announcement(text, text) from public, anon;
+grant execute on function public.admin_post_announcement(text, text) to authenticated;
+
+create or replace function public.admin_delete_announcement(p_id uuid)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  delete from public.announcements where id = p_id;
+end;
+$$;
+revoke all on function public.admin_delete_announcement(uuid) from public, anon;
+grant execute on function public.admin_delete_announcement(uuid) to authenticated;
+
+-- よく評価されているお店（2人以上が評価したお店だけ。1人だけのお店は出さない）
+create or replace function public.admin_top_shops()
+returns table (name text, users bigint, avg_score numeric)
+language plpgsql stable security definer set search_path = ''
+as $$
+#variable_conflict use_column
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  return query
+  select min(s.name), count(distinct s.user_id), round(avg((s.score_taste + s.score_vibe + s.score_value) / 3.0), 1)
+    from public.shops s
+   group by lower(regexp_replace(normalize(s.name, NFKC), '\s', '', 'g'))
+  having count(distinct s.user_id) >= 2
+   order by 2 desc, 3 desc
+   limit 20;
+end;
+$$;
+revoke all on function public.admin_top_shops() from public, anon;
+grant execute on function public.admin_top_shops() to authenticated;
+
+-- SQL の準備状況（何回目まで実行したか）
+create or replace function public.admin_setup_status()
+returns table (part integer, label text, ok boolean)
+language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  return query
+  select v.part, v.label, v.ok from (values
+    (1,  '記録とお店',                 to_regclass('public.drinks') is not null and to_regclass('public.shops') is not null),
+    (2,  '評価の履歴・公開ティア表',   to_regclass('public.shop_reviews') is not null and to_regclass('public.profiles') is not null),
+    (3,  '管理者メニュー',             to_regprocedure('public.admin_stats()') is not null),
+    (4,  '健康・翌日の体調',           to_regclass('public.day_conditions') is not null),
+    (5,  'ヘルスケアに送った量',       to_regclass('public.health_sent') is not null),
+    (6,  '0.5杯',                      exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'drinks' and c.column_name = 'cups' and c.data_type = 'numeric')),
+    (7,  '体の記録・退会',             to_regclass('public.body_logs') is not null and to_regprocedure('public.delete_my_account()') is not null),
+    (8,  '行きたいお店・好み',         to_regclass('public.wish_shops') is not null and exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'shops' and c.column_name = 'score_fav')),
+    (9,  'みんなの今日・勝った人',     to_regprocedure('public.community_stats()') is not null),
+    (10, '勝利のひとこと',             to_regclass('public.win_comments') is not null),
+    (11, '管理者メニューの強化',       to_regclass('public.announcements') is not null)
+  ) as v(part, label, ok)
+  order by v.part;
+end;
+$$;
+revoke all on function public.admin_setup_status() from public, anon;
+grant execute on function public.admin_setup_status() to authenticated;
