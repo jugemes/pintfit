@@ -160,8 +160,10 @@
       </div>
       <h2 class="sec-title">お店ティア表</h2>
       <div id="tierBoard" class="tiers"></div>
-      <h2 class="sec-title">行きたいお店<button type="button" class="link-btn sec-act" id="wishAdd">＋ 追加</button></h2>
-      <div id="wishList" class="card wish-list"></div>
+      <div id="wishBox">
+        <h2 class="sec-title">行きたいお店<button type="button" class="link-btn sec-act" id="wishAdd">＋ 追加</button></h2>
+        <div id="wishList" class="card wish-list"></div>
+      </div>
       <h2 class="sec-title">お店の一覧</h2>
       <div id="shopList"></div>
       <div id="publicTiersBox" hidden>
@@ -214,7 +216,7 @@
     <div class="field"><span>味</span><div class="stars" data-score="taste"></div></div>
     <div class="field"><span>雰囲気</span><div class="stars" data-score="vibe"></div></div>
     <div class="field"><span>コスパ</span><div class="stars" data-score="value"></div></div>
-    <div class="field"><span>好み</span><div class="stars" data-score="fav"></div></div>
+    <div class="field" id="favField"><span>好み</span><div class="stars" data-score="fav"></div></div>
     <label class="field"><span>ひとこと</span><input type="text" id="sComment" maxlength="200"></label>
     <p class="calc" id="sCalc"></p>
     <p id="shopMsg" class="msg" role="alert"></p>
@@ -252,7 +254,7 @@
       <button type="button" class="link-btn" data-close>閉じる</button>
     </div>
     <div class="seg news-seg">
-      <button type="button" class="seg-btn on" data-news="win">勝った人<i class="news-dot" id="winSegDot" hidden></i></button>
+      <button type="button" class="seg-btn on" data-news="win" id="winSegBtn">勝った人<i class="news-dot" id="winSegDot" hidden></i></button>
       <button type="button" class="seg-btn" data-news="news">更新<i class="news-dot" id="newsSegDot" hidden></i></button>
     </div>
     <div id="winList" class="news-list"></div>
@@ -338,7 +340,7 @@
       <p class="hint">ティア表で公開されるのは店名・エリア・点数のみ</p>
       <label class="field"><span>表示名</span><input type="text" id="pubName" maxlength="30" placeholder="名無しの酒呑み"></label>
       <label class="switch"><input type="checkbox" id="pubToggle"><span>ティア表を公開する</span></label>
-      <label class="switch"><input type="checkbox" id="winPubToggle"><span>自分との戦いに勝ったら、お知らせに名前を出す</span></label>
+      <label class="switch" id="winPubBox"><input type="checkbox" id="winPubToggle"><span>自分との戦いに勝ったら、お知らせに名前を出す</span></label>
       <div id="pubLinkBox" hidden>
         <label class="field"><span>公開URL</span><input type="text" id="pubLink" readonly></label>
         <div class="row2">
@@ -485,6 +487,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=1"></script>
-<script src="app.js?v=49"></script>
+<script src="app.js?v=50"></script>
 </body>
 </html>

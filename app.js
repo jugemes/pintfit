@@ -140,7 +140,7 @@
   const S = {
     user: null,
     drinks: [],
-    shops: [], wishes: [], editWish: null, comm: null, wins: null, commAt: 0, winCmts: new Map(),
+    shops: [], wishes: [], editWish: null, comm: null, wins: null, commAt: 0, winCmts: new Map(), ready: {},
     conditions: new Map(), // 飲んだ日 → 翌日の二日酔い（0〜3）
     hkSent: {}, // 飲んだ日 → ヘルスケアに送った量 { sent: g, last: 最後に送った g }
     hkRemote: false, // 送った量を Supabase に保存できるか
@@ -165,7 +165,18 @@
   }
 
   // ---------- メッセージ ----------
+  // Supabase 側の準備（SQL の実行など）の話は管理者にだけ出す。ほかの人には「準備中」とだけ伝える
   function msg(e) {
+    const t = msgFor(e);
+    if (!S.isAdmin && /SQL|Supabase|schema\.sql/.test(t)) return 'いまは使えません。準備中です';
+    return t;
+  }
+  // テーブルや列・関数がまだない（SQL 未実行）ときのエラーか
+  const isMissing = (e) => /Could not find|does not exist|schema cache|PGRST20\d|42P01|42703|42883/i
+    .test([(e && e.code) || '', (e && e.message) || String(e)].join(' '));
+  // その機能を画面に出してよいか（準備ができていないものは、管理者にだけ出す）
+  const can = (k) => S.isAdmin || S.ready[k] !== false;
+  function msgFor(e) {
     const m = [(e && e.code) || '', (e && e.name) || '', (e && e.message) || String(e)].join(' ');
     if (/NotAllowedError|AbortError|cancel/i.test(m)) return 'パスキーの操作が取り消されたか、時間切れになりました';
     if (/passkey_disabled/i.test(m)) return 'Supabase でパスキーがまだ有効になっていません';
@@ -328,7 +339,7 @@
   async function setUser(user) {
     if (!user) {
       S.user = null;
-      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false; S.conditions = new Map(); S.hkSent = {}; S.hkRemote = false; S.body = []; S.wishes = []; S.comm = null; S.wins = null; S.commAt = 0; S.winCmts = new Map();
+      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false; S.conditions = new Map(); S.hkSent = {}; S.hkRemote = false; S.body = []; S.wishes = []; S.comm = null; S.wins = null; S.commAt = 0; S.winCmts = new Map(); S.ready = {};
       $('#authPw').value = '';
       closeSheets();
       showView('#authView');
@@ -434,12 +445,19 @@
       S.hkRemote = false;
       S.hkSent = hkLocal();
     }
-    try { S.body = await fetchAll('body_logs', 'day'); } catch (_) { S.body = []; }
-    try { S.wishes = await fetchAll('wish_shops', 'created_at'); } catch (_) { S.wishes = []; }
+    try { S.body = await fetchAll('body_logs', 'day'); S.ready.body = true; } catch (e) { S.body = []; S.ready.body = !isMissing(e); }
+    try { S.wishes = await fetchAll('wish_shops', 'created_at'); S.ready.wish = true; } catch (e) { S.wishes = []; S.ready.wish = !isMissing(e); }
     try {
       const wc = await fetchAll('win_comments', 'day');
-      S.winCmts = new Map(wc.map((x) => [x.day, x]));
-    } catch (_) { S.winCmts = new Map(); }
+      S.winCmts = new Map(wc.map((x) => [x.day, x])); S.ready.wcmt = true;
+    } catch (e) { S.winCmts = new Map(); S.ready.wcmt = !isMissing(e); }
+    // 列があるかどうかは、その列だけを 1 行読んでみて確かめる
+    const hasCol = async (t, col) => {
+      try { const { error } = await sb.from(t).select(col).limit(1); return !(error && isMissing(error)); } catch (_) { return true; }
+    };
+    [S.ready.fav, S.ready.winPub, S.ready.iced] = await Promise.all([
+      hasCol('shops', 'score_fav'), hasCol('profiles', 'win_public'), hasCol('profiles', 'iced_fixed_at'),
+    ]);
     try {
       const { data, error } = await sb.from('profiles').select('*').maybeSingle();
       S.profile = error ? null : data;
@@ -622,6 +640,7 @@
     $('#dayPanel').innerHTML = html;
   }
   function winCmtHtml(day) {
+    if (!can('wcmt')) return '';
     const c = S.winCmts.get(day);
     return c
       ? `<button type="button" class="win-cmt" data-win-cmt>「${esc(c.comment)}」<span>直す</span></button>`
@@ -1564,6 +1583,7 @@
     const pend = pendingShops();
     const wishKeys = new Set(S.wishes.map((w) => keyOf(w.name)));
     const wl = openWishes();
+    $('#wishBox').hidden = !can('wish');
     $('#wishList').innerHTML = wl.length
       ? wl.map((w) => `<button type="button" class="wish-item" data-wish="${esc(w.id)}"><b>${esc(w.name)}</b>`
         + `<small>${esc([w.area, w.memo].filter(Boolean).join('・'))}</small></button>`).join('')
@@ -1651,6 +1671,7 @@
     $('#sArea').value = s ? s.area || '' : '';
     $('#sComment').value = s ? s.comment || '' : '';
     S.scores = s ? { taste: s.score_taste, vibe: s.score_vibe, value: s.score_value, fav: s.score_fav } : { taste: 3, vibe: 3, value: 3, fav: null };
+    $('#favField').hidden = !can('fav');
     paintStars();
     renderHistory(s);
     showSheet('#shopSheet');
@@ -1935,6 +1956,7 @@
     const c = S.comm;
     if (c === null) { box.innerHTML = ''; return; }
     if (c === false) {
+      if (!S.isAdmin) { box.innerHTML = ''; return; }
       box.innerHTML = '<h2 class="sec-title">みんなの今日</h2><p class="empty card">Supabase で9回目の SQL を実行すると見られます</p>';
       return;
     }
@@ -1978,6 +2000,7 @@
   }
   function paintNewsDot() {
     const nu = newsUnread(), wu = newWins().length > 0;
+    $('#winSegBtn').closest('.seg').hidden = S.wins === false && !S.isAdmin;
     $('#newsDot').hidden = !(nu || wu);
     $('#newsSegDot').hidden = !nu;
     $('#winSegDot').hidden = !wu;
@@ -1997,7 +2020,7 @@
         + `<ul>${n.body.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></article>`;
     }).join('');
     // 新しい更新があって WIN に新しいものがなければ、更新から見せる
-    showNewsSeg(newsUnread() && !newWins().length ? 'news' : 'win');
+    showNewsSeg((newsUnread() && !newWins().length) || (S.wins === false && !S.isAdmin) ? 'news' : 'win');
     showSheet('#newsSheet');
   });
   $$('[data-news]').forEach((b) => b.addEventListener('click', () => showNewsSeg(b.dataset.news)));
@@ -2105,6 +2128,7 @@
     $('#pubName').value = S.profile ? S.profile.display_name : '';
     $('#pubToggle').checked = !!(S.profile && S.profile.tier_public);
     $('#winPubToggle').checked = !!(S.profile && S.profile.win_public);
+    $('#winPubBox').hidden = !can('winPub');
     $('#pubMsg').className = 'msg';
     $('#pubMsg').textContent = '';
     paintPublic();
@@ -2351,6 +2375,7 @@
   // ---------- 体の記録（体重・血圧・睡眠） ----------
   // 睡眠は「その日の朝までの睡眠」。前の日に飲んだかどうかで比べる
   function bodySectionHtml(map) {
+    if (!can('body')) return '';
     let html = '<h2 class="sec-title">体の記録<button type="button" class="link-btn sec-act" id="bodyAdd">記録する</button></h2><div class="card health-card">';
     if (!S.body.length) return html + '<p class="h-note">まだ記録がありません</p></div>';
     const lastOf = (k) => { for (let i = S.body.length - 1; i >= 0; i--) if (S.body[i][k] != null) return S.body[i]; return null; };
@@ -2514,7 +2539,7 @@
     return S.drinks.filter((r) => ICED_OLD[r.volume_ml] && (r.kind === 'ハイボール' || r.kind === 'サワー') && String(r.created_at || '') < ICED_SINCE);
   }
   function paintIced() {
-    const n = S.profile && !S.profile.iced_fixed_at ? icedTargets().length : 0;
+    const n = can('iced') && S.profile && !S.profile.iced_fixed_at ? icedTargets().length : 0;
     $('#icedBox').hidden = !n;
     $('#icedText').textContent = `ハイボール・サワー ${n}件が、氷を含めた量のままです。中ジョッキ 350→250ml、大ジョッキ 600→400ml のように直します（ロング缶 500ml はそのまま）`;
   }
