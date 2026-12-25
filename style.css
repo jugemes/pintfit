@@ -211,6 +211,7 @@ h1, h2, h3 { margin: 0; }
 .wd.sun { color: var(--brick); }
 .wd.sat { color: #2d5b8a; }
 .day {
+  --fill: 0%;
   position: relative;
   aspect-ratio: 1 / 1.2;
   min-height: 48px;
@@ -221,6 +222,24 @@ h1, h2, h3 { margin: 0; }
   overflow: hidden;
 }
 .day.empty { visibility: hidden; }
+.day.has {
+  background: linear-gradient(to top,
+    var(--amber) 0, var(--amber) var(--fill),
+    var(--foam) var(--fill), var(--foam) calc(var(--fill) + 5px),
+    var(--card) calc(var(--fill) + 5px));
+}
+.day.heavy {
+  background: linear-gradient(to top,
+    var(--amber-deep) 0, var(--amber-deep) var(--fill),
+    var(--foam) var(--fill), var(--foam) calc(var(--fill) + 5px),
+    var(--card) calc(var(--fill) + 5px));
+}
+.day.full { background: var(--amber-deep); }
+.dv {
+  margin-top: auto; margin-bottom: 4px;
+  font-size: 10px; font-weight: 700; line-height: 1;
+  background: var(--glass); padding: 2px 3px; border-radius: 3px;
+}
 .dn { font-size: 13px; font-weight: 700; line-height: 1.2; }
 .day.today .dn { background: var(--ink); color: var(--foam); border-radius: 999px; padding: 0 6px; }
 .day.sel { outline: 3px solid var(--ink); outline-offset: 0; border-color: var(--ink); }
@@ -542,6 +561,7 @@ details.howto summary { font-weight: 700; cursor: pointer; min-height: 40px; dis
 /* カレンダー */
 .day { border: 0; border-radius: 10px; background: var(--card); }
 .day.has { border: 0; }
+.dv { background: var(--glass); }
 .day.before { background: transparent; border: 1px dashed var(--line); }
 .day.sel { outline: 2px solid var(--ink); outline-offset: -2px; }
 .day.today .dn { background: var(--amber-deep); color: #fff; }
@@ -738,22 +758,7 @@ details.howto summary { font-weight: 700; cursor: pointer; min-height: 40px; dis
 [data-theme="dark"] .tab-btn { color: var(--muted); }
 .theme-seg { margin-bottom: 4px; }
 
-/* ---------- カレンダー：電池と王冠 ---------- */
-.bat {
-  position: relative; display: block;
-  width: 66%; max-width: 36px; height: 13px;
-  margin: auto 0 7px; margin-right: 3px;
-  border: 1.5px solid var(--muted); border-radius: 3px; padding: 1.5px;
-}
-.bat::after {
-  content: ""; position: absolute; right: -4.5px; top: 2.5px;
-  width: 2.5px; height: 4px; border-radius: 0 1.5px 1.5px 0; background: var(--muted);
-}
-.bat i { display: block; height: 100%; border-radius: 1.5px; background: var(--amber); }
-.bat.high i { background: var(--amber-deep); }
-.bat.full { border-color: var(--ink); }
-.bat.full::after { background: var(--ink); }
-.bat.full i { background: var(--amber-deep); }
+/* ---------- カレンダー：王冠 ---------- */
 .crown {
   display: flex; align-items: flex-end; justify-content: center;
   width: 34px; height: 22px; margin-top: 1px; padding-bottom: 1.5px;
@@ -835,3 +840,4 @@ details.howto summary { font-weight: 700; cursor: pointer; min-height: 40px; dis
 .win-item.fresh b::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: #e8553a; vertical-align: middle; }
 .win-lead { margin: 0 0 4px; font-size: 13px; color: var(--muted); }
 .toast { width: max-content; text-align: center; }
+[data-theme="dark"] .day.has .dn { text-shadow: 0 0 2px #120c08, 0 0 6px rgba(18, 12, 8, .9); }

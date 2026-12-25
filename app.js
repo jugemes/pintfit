@@ -547,21 +547,18 @@
       if (key === today) cls.push('today');
       if (key === S.sel) cls.push('sel');
       if (key < firstKey) cls.push('before');
-      let bat = '';
+      let fill = 0, crown = '';
       if (v && v.ml > 0) {
         cls.push('has');
-        const win = reachedLine(v.g);
-        if (win) cls.push('win');
-        // 純アルコール 120g（ビール3L）を 100% とした電池の残量
-        const lv = Math.min(100, (v.g / LINE_G) * 100);
-        const lvCls = win ? ' full' : v.g >= GUIDE_G * 2 ? ' high' : '';
-        bat = (win ? '<span class="crown">WIN</span>' : '')
-          + `<span class="bat${lvCls}"><i style="width:${v.g > 0 ? Math.max(6, lv) : 0}%"></i></span>`;
+        if (v.g >= GUIDE_G * 2) cls.push('heavy');
+        // 純アルコール 120g（ビール3L）でマスがいっぱいになる
+        if (reachedLine(v.g)) { cls.push('win', 'full'); crown = '<span class="crown">WIN</span>'; }
+        fill = v.g > 0 ? Math.max(8, Math.min(100, (v.g / LINE_G) * 100)) : 0;
         mMl += v.ml; mG += v.g;
         if (v.g > 0) mDays++;
       }
-      html += `<button type="button" class="${cls.join(' ')}" data-day="${key}" aria-label="${m + 1}月${d}日${v ? ' ' + fmtMl(v.ml) : ''}">`
-        + `<span class="dn">${d}</span>${bat}</button>`;
+      html += `<button type="button" class="${cls.join(' ')}" data-day="${key}" style="--fill:${fill}%" aria-label="${m + 1}月${d}日${v ? ' ' + fmtMl(v.ml) : ''}">`
+        + `<span class="dn">${d}</span>${crown}${v ? `<span class="dv">${fmtMl(v.ml)}</span>` : ''}</button>`;
     }
     $('#calGrid').innerHTML = html;
 
@@ -1898,7 +1895,7 @@
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
     { id: '2026-12-25-2', title: 'みんなの今日・勝った人のお知らせ', body: ['集計タブの上に「みんなの今日」。今日飲んでいる人の数と、1人あたりの量が見られます', '自分との戦いに勝った（WIN）人がいると、お知らせに届きます', '名前を出すかどうかは、設定の「表示名と公開」で選べます。出さないときは「だれか」になります'] },
-    { id: '2026-12-25', title: '＋1・電池・行きたいお店', body: ['その日の記録の右にある「＋1」で、同じお酒をもう1杯足せます', 'カレンダーのマスは電池の形に。ビール3L（純アルコール120g）で満タンです', 'WIN は王冠になりました', 'お店タブに「行きたいお店」。行ったら評価待ちに並びます', 'お店の評価に「好み」を足しました。入れなくても大丈夫です'] },
+    { id: '2026-12-25', title: '＋1・電池・行きたいお店', body: ['その日の記録の右にある「＋1」で、同じお酒をもう1杯足せます', 'カレンダーのマスは、ビール3L（純アルコール120g）でいっぱいになるようにしました', 'WIN は王冠になりました', 'お店タブに「行きたいお店」。行ったら評価待ちに並びます', 'お店の評価に「好み」を足しました。入れなくても大丈夫です'] },
     { id: '2026-12-21', title: '見た目を選べるように', body: ['設定の「見た目」で、ビール・黒ビール・端末に合わせるから選べます', '健康タブで体重・血圧・睡眠を記録できます', '設定から記録を CSV で書き出せます'] },
     { id: '2026-12-20', title: '0.5杯とハイボールの量', body: ['杯数を 0.5杯ずつ入れられます', 'ハイボール・サワーの量を、氷を除いた中身の量にしました'] },
     { id: '2026-12-19', title: 'ヘルスケアに送る', body: ['iPhone のヘルスケアに飲酒量を送れます。設定の「ヘルスケア」から'] },
