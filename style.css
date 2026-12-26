@@ -919,3 +919,6 @@ textarea { width: 100%; font: inherit; font-size: 16px; padding: 12px; border: 1
 .admin-user.stopped { opacity: .92; border: 1px dashed var(--line); }
 .au-top em.stop { background: var(--brick); color: #fff; }
 .au-reason { display: block; margin-top: 4px; font-size: 13px; color: var(--brick); font-weight: 700; }
+
+.fav-kinds { flex-wrap: wrap; }
+.fav-kinds .chip i { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 5px; border-radius: 50%; background: var(--amber); color: #2a1a08; font-style: normal; font-size: 11px; font-weight: 800; }

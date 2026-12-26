@@ -148,7 +148,7 @@
   const S = {
     user: null,
     drinks: [],
-    shops: [], wishes: [], editWish: null, comm: null, wins: null, commAt: 0, winCmts: new Map(), ready: {}, ann: [],
+    shops: [], wishes: [], editWish: null, comm: null, wins: null, commAt: 0, winCmts: new Map(), ready: {}, ann: [], favKinds: [],
     conditions: new Map(), // 飲んだ日 → 翌日の二日酔い（0〜3）
     hkSent: {}, // 飲んだ日 → ヘルスケアに送った量 { sent: g, last: 最後に送った g }
     hkRemote: false, // 送った量を Supabase に保存できるか
@@ -350,7 +350,7 @@
   async function setUser(user) {
     if (!user) {
       S.user = null;
-      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false; S.conditions = new Map(); S.hkSent = {}; S.hkRemote = false; S.body = []; S.wishes = []; S.comm = null; S.wins = null; S.commAt = 0; S.winCmts = new Map(); S.ready = {}; S.ann = [];
+      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false; S.conditions = new Map(); S.hkSent = {}; S.hkRemote = false; S.body = []; S.wishes = []; S.comm = null; S.wins = null; S.commAt = 0; S.winCmts = new Map(); S.ready = {}; S.ann = []; S.favKinds = [];
       $('#authPw').value = '';
       closeSheets();
       showView('#authView');
@@ -382,6 +382,7 @@
     const prev = S.user ? S.user.id : null;
     S.user = user;
     themeFromAccount(user);
+    S.favKinds = Array.isArray(user.user_metadata && user.user_metadata.fav_kinds) ? user.user_metadata.fav_kinds : [];
     showView('#mainView');
     if (prev !== user.id) {
       renderAll();
@@ -717,7 +718,15 @@
   }
   function defaultLine() {
     const last = S.drinks[S.drinks.length - 1];
-    return lineFor(last ? last.kind : 'ビール');
+    return lineFor(last ? last.kind : (favKinds()[0] || 'ビール'));
+  }
+  // よく飲むお酒（設定で選んだ順）
+  const favKinds = () => (S.favKinds || []).filter((n, i, a) => KINDS.some((k) => k.name === n) && a.indexOf(n) === i);
+  // 「お酒を足す」で次に出す種類：よく飲むお酒が2つ以上あれば、その順に回す
+  function nextKind(prev) {
+    const favs = favKinds();
+    if (favs.length >= 2) return favs[(favs.indexOf(prev) + 1) % favs.length];
+    return prev === 'ビール' ? 'ハイボール' : 'ビール';
   }
 
   $('#hopChips').innerHTML = Array.from({ length: MAX_HOPS }, (_, i) => `<button type="button" class="chip" data-hops="${i + 1}">${i + 1}軒</button>`).join('');
@@ -725,7 +734,12 @@
   function lineHtml(ln, editable) {
     const sizes = sizesFor(ln.kind);
     const size = ln.custom ? null : sizes.find((s) => s.ml === ln.ml);
-    const kindOpts = KINDS.map((k) => `<option${k.name === ln.kind ? ' selected' : ''}>${esc(k.name)}</option>`).join('')
+    const favs = favKinds();
+    const opt = (n) => `<option${n === ln.kind ? ' selected' : ''}>${esc(n)}</option>`;
+    const rest = KINDS.map((k) => k.name).filter((n) => !favs.includes(n));
+    const kindOpts = (favs.length
+      ? `<optgroup label="よく飲むお酒">${favs.map(opt).join('')}</optgroup><optgroup label="ほか">${rest.map(opt).join('')}</optgroup>`
+      : rest.map(opt).join(''))
       + (KINDS.some((k) => k.name === ln.kind) ? '' : `<option selected>${esc(ln.kind)}</option>`);
     const sizeOpts = sizes.map((s) => `<option value="${s.ml}"${size === s ? ' selected' : ''}>${s.label}（${s.ml}ml）</option>`).join('')
       + `<option value="custom"${size ? '' : ' selected'}>量を入力する</option>`;
@@ -831,7 +845,7 @@
       sh.lines.splice(sh.lines.indexOf(ln), 1);
       renderForm();
     } else if (t.closest('[data-add]')) {
-      sh.lines.push(lineFor(sh.lines[sh.lines.length - 1].kind === 'ビール' ? 'ハイボール' : 'ビール'));
+      sh.lines.push(lineFor(nextKind(sh.lines[sh.lines.length - 1].kind)));
       renderForm();
     }
   });
@@ -2011,6 +2025,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2026-12-26-2', title: 'よく飲むお酒', body: ['設定の「よく飲むお酒」で選んだお酒が、記録のときの一覧の上に出ます', '選んだ順に並びます。「お酒を足す」でも、その順に出ます'] },
     { id: '2026-12-26', title: '果実酒', body: ['お酒の種類に「果実酒」を足しました。梅酒やあんず酒など', '量は果実酒そのものの量です。ソーダや水は含めません', '度数は12%で入ります。お酒に合わせて変えられます'] },
     { id: '2026-12-25-3', title: 'ロゴでホームへ・勝利のひとこと', body: ['上の「Pintfit」を押すと、今日のカレンダーに戻って読み直します', 'WIN した日に、その日の画面から「勝利のひとこと」を入れられます。お知らせの「勝った人」に出ます'] },
     { id: '2026-12-25-2', title: 'みんなの今日・勝った人のお知らせ', body: ['集計タブの上に「みんなの今日」。今日飲んでいる人の数と、1人あたりの量が見られます', '自分との戦いに勝った（WIN）人がいると、お知らせに届きます', '名前を出すかどうかは、設定の「表示名と公開」で選べます。出さないときは「だれか」になります'] },
@@ -2162,7 +2177,30 @@
     }
   });
 
+  function renderFavKinds() {
+    const favs = favKinds();
+    $('#favKinds').innerHTML = KINDS.map((k) => {
+      const i = favs.indexOf(k.name);
+      return `<button type="button" class="chip${i >= 0 ? ' on' : ''}" data-fav-kind="${esc(k.name)}" aria-pressed="${i >= 0}">`
+        + `${i >= 0 ? `<i>${i + 1}</i>` : ''}${esc(k.name)}</button>`;
+    }).join('');
+  }
+  let favSaveTimer = 0;
+  $('#favKinds').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-fav-kind]');
+    if (!b) return;
+    const n = b.dataset.favKind;
+    const favs = favKinds();
+    S.favKinds = favs.includes(n) ? favs.filter((x) => x !== n) : favs.concat(n);
+    renderFavKinds();
+    clearTimeout(favSaveTimer);
+    favSaveTimer = setTimeout(async () => {
+      const { error } = await sb.auth.updateUser({ data: { fav_kinds: S.favKinds } });
+      if (error) toast(msg(error));
+    }, 700);
+  });
   function openSettings() {
+    renderFavKinds();
     $('#setEmail').textContent = S.user && S.user.email ? `ログイン中：${S.user.email}` : '';
     $('#pubName').value = S.profile ? S.profile.display_name : '';
     $('#pubToggle').checked = !!(S.profile && S.profile.tier_public);
