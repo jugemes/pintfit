@@ -31,7 +31,7 @@
 <link rel="manifest" href="manifest.json?v=3">
 <link rel="icon" type="image/png" href="icons/icon-192.png?v=2">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
-<link rel="stylesheet" href="style.css?v=45">
+<link rel="stylesheet" href="style.css?v=46">
 </head>
 <body>
 
@@ -476,6 +476,7 @@
     <p class="msg warn" id="adminMfaWarn" hidden>二段階認証がオフです</p>
     <div class="seg admin-seg">
       <button type="button" class="seg-btn on" data-admin-tab="stats">状況</button>
+      <button type="button" class="seg-btn" data-admin-tab="users">登録者</button>
       <button type="button" class="seg-btn" data-admin-tab="watch">見回り</button>
       <button type="button" class="seg-btn" data-admin-tab="ann">お知らせ</button>
       <button type="button" class="seg-btn" data-admin-tab="setup">準備</button>
@@ -488,6 +489,14 @@
       <h4 class="admin-h">よく評価されているお店</h4>
       <p class="hint">2人以上が評価したお店だけ</p>
       <div id="adminTopShops"></div>
+    </div>
+    <div data-admin-pane="users" hidden>
+      <div class="admin-users-head">
+        <h4 class="admin-h">登録者 <small id="adminUserCount"></small></h4>
+        <button type="button" class="link-btn" id="adminUsersCsv">CSV</button>
+      </div>
+      <input type="search" id="adminUserQ" placeholder="メールアドレスか表示名で探す" autocomplete="off">
+      <div id="adminUsers"></div>
     </div>
     <div data-admin-pane="watch" hidden>
       <h4 class="admin-h">公開中のティア表</h4>
@@ -521,6 +530,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=1"></script>
-<script src="app.js?v=52"></script>
+<script src="app.js?v=53"></script>
 </body>
 </html>

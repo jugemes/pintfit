@@ -2163,7 +2163,7 @@
   // 管理者メニュー：1つの欄の読み込みに失敗しても、ほかの欄は出す
   const adminFail = (e) => {
     const m = String((e && e.message) || '');
-    return `<p class="hint">${esc(/not_admin/.test(m) ? '管理者として確認できませんでした' : /11回目/.test(m) ? m : msg(e))}</p>`;
+    return `<p class="hint">${esc(/not_admin/.test(m) ? '管理者として確認できませんでした' : /1[12]回目/.test(m) ? m : msg(e))}</p>`;
   };
   async function adminRpc(name, args) {
     const { data, error } = await sb.rpc(name, args || {});
@@ -2178,6 +2178,10 @@
       + `</div></div>`;
   }
   async function loadAdminExtras() {
+    const users = $('#adminUsers');
+    users.innerHTML = '<p class="hint">読み込んでいます…</p>'; $('#adminUserCount').textContent = '';
+    adminRpc('admin_users').then((rows) => { adminUserRows = rows; renderAdminUsers(); })
+      .catch((e) => { adminUserRows = []; users.innerHTML = /11回目/.test(String(e && e.message)) ? adminFail(new Error('Supabase で12回目の SQL を実行すると見られます')) : adminFail(e); });
     const daily = $('#adminDaily'), top = $('#adminTopShops'), named = $('#adminNamed'), cmts = $('#adminCmts'), ann = $('#adminAnn'), setup = $('#adminSetup');
     [daily, top, named, cmts, ann, setup].forEach((el) => { el.innerHTML = '<p class="hint">読み込んでいます…</p>'; });
     await Promise.all([
@@ -2217,6 +2221,29 @@
       }).catch((e) => { setup.innerHTML = adminFail(e); }),
     ]);
   }
+  // 登録者の一覧
+  let adminUserRows = [];
+  const dOr = (v) => { if (!v) return 'なし'; const d = new Date(v); return `${d.getFullYear() === new Date().getFullYear() ? '' : d.getFullYear() + '/'}${d.getMonth() + 1}/${d.getDate()}`; };
+  function renderAdminUsers() {
+    const q = $('#adminUserQ').value.trim().toLowerCase();
+    const rows = q ? adminUserRows.filter((r) => `${r.email || ''} ${r.display_name || ''}`.toLowerCase().includes(q)) : adminUserRows;
+    $('#adminUserCount').textContent = q ? `${rows.length} / ${adminUserRows.length}人` : `${adminUserRows.length}人`;
+    $('#adminUsers').innerHTML = rows.length ? rows.slice(0, 300).map((r) => `<div class="card admin-user">`
+      + `<div class="au-top"><b>${esc(r.email || '（メールなし）')}</b>${r.is_admin ? '<em>管理者</em>' : ''}${r.mfa ? '<em class="mfa">二段階認証</em>' : ''}</div>`
+      + `<small class="au-name">${r.display_name ? esc(r.display_name) : '表示名なし'}</small>`
+      + `<dl><div><dt>登録日</dt><dd>${dOr(r.created_at)}</dd></div><div><dt>最終ログイン</dt><dd>${dOr(r.last_sign_in_at)}</dd></div>`
+      + `<div><dt>記録</dt><dd>${Number(r.drinks).toLocaleString('ja-JP')}件</dd></div><div><dt>最終記録</dt><dd>${dOr(r.last_drink_at)}</dd></div>`
+      + `<div><dt>お店</dt><dd>${Number(r.shops).toLocaleString('ja-JP')}軒</dd></div></dl></div>`).join('')
+      + (rows.length > 300 ? `<p class="hint">ほか ${rows.length - 300}人。探すと絞りこめます</p>` : '')
+      : `<p class="empty card">${q ? '見つかりません' : 'いません'}</p>`;
+  }
+  $('#adminUserQ').addEventListener('input', renderAdminUsers);
+  $('#adminUsersCsv').addEventListener('click', () => {
+    if (!adminUserRows.length) return;
+    const t = (v) => (v ? new Date(v).toLocaleString('ja-JP') : '');
+    downloadCsv(`pintfit-users-${stamp()}.csv`, [['メールアドレス', '表示名', '登録', '最後のログイン', '記録の件数', '最後の記録', 'お店', '二段階認証', '管理者']]
+      .concat(adminUserRows.map((r) => [r.email, r.display_name, t(r.created_at), t(r.last_sign_in_at), r.drinks, t(r.last_drink_at), r.shops, r.mfa ? 'オン' : '', r.is_admin ? '管理者' : ''])));
+  });
   // 見回り：名前を戻す・非公開にする
   $('#adminNamed').addEventListener('click', async (ev) => {
     const b = ev.target.closest('[data-reset-name], [data-reset-hide]');

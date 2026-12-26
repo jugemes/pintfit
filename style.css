@@ -877,7 +877,7 @@ details.howto summary { font-weight: 700; cursor: pointer; min-height: 40px; dis
 
 /* 管理者メニュー */
 .admin-seg { margin: 4px 0 6px; }
-.admin-seg .seg-btn { font-size: 14px; }
+.admin-seg .seg-btn { font-size: 13px; padding-left: 2px; padding-right: 2px; }
 .admin-daily { padding: 12px 14px; }
 .mini + .mini { margin-top: 12px; }
 .mini-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; color: var(--muted); font-weight: 700; }
@@ -899,3 +899,18 @@ details.howto summary { font-weight: 700; cursor: pointer; min-height: 40px; dis
 .setup-row em { font-style: normal; font-weight: 700; font-size: 13px; color: #c0392b; }
 .setup-row.ok em { color: var(--green, #4f7a28); }
 textarea { width: 100%; font: inherit; font-size: 16px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); color: var(--ink); resize: vertical; }
+
+.admin-users-head { display: flex; justify-content: space-between; align-items: baseline; }
+.admin-users-head small { font-size: 14px; color: var(--muted); font-weight: 700; margin-left: 4px; }
+#adminUserQ { width: 100%; font: inherit; font-size: 16px; padding: 12px; margin: 4px 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); color: var(--ink); }
+.admin-user { padding: 12px 14px; margin-bottom: 10px; }
+.au-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.au-top b { font-size: 15px; word-break: break-all; margin-right: auto; }
+.au-top em { font-style: normal; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: var(--amber); color: #2a1a08; }
+.au-top em.mfa { background: transparent; border: 1px solid var(--line); color: var(--muted); }
+.au-name { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
+.admin-user dl { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; margin: 8px 0 0; }
+.admin-user dl div { display: flex; justify-content: space-between; gap: 6px; font-size: 13px; border-top: 1px solid var(--hair); padding-top: 4px; }
+.admin-user dt { color: var(--muted); white-space: nowrap; }
+.admin-user dd { white-space: nowrap; }
+.admin-user dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }

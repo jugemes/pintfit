@@ -768,3 +768,64 @@ end;
 $$;
 revoke all on function public.admin_setup_status() from public, anon;
 grant execute on function public.admin_setup_status() to authenticated;
+
+-- =========================================================
+-- 追加（12回目）：登録者の一覧（管理者だけ）
+-- メールアドレス・表示名・登録日・最後のログイン・記録の件数。飲んだ中身は出さない
+-- ここから下も、何度実行してもエラーになりません
+-- =========================================================
+
+drop function if exists public.admin_users();
+create function public.admin_users()
+returns table (email text, display_name text, created_at timestamptz, last_sign_in_at timestamptz,
+               drinks bigint, last_drink_at timestamptz, shops bigint, mfa boolean, is_admin boolean)
+language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  return query
+  select u.email::text,
+         p.display_name,
+         u.created_at,
+         u.last_sign_in_at,
+         (select count(*) from public.drinks d where d.user_id = u.id),
+         (select max(d.drunk_at) from public.drinks d where d.user_id = u.id),
+         (select count(*) from public.shops s where s.user_id = u.id),
+         exists (select 1 from auth.mfa_factors f where f.user_id = u.id and f.status = 'verified'),
+         exists (select 1 from public.admins a where a.user_id = u.id)
+    from auth.users u
+    left join public.profiles p on p.user_id = u.id
+   order by u.created_at desc
+   limit 2000;
+end;
+$$;
+revoke all on function public.admin_users() from public, anon;
+grant execute on function public.admin_users() to authenticated;
+
+-- SQL の準備状況に 12回目を足す
+create or replace function public.admin_setup_status()
+returns table (part integer, label text, ok boolean)
+language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  return query
+  select v.part, v.label, v.ok from (values
+    (1,  '記録とお店',                 to_regclass('public.drinks') is not null and to_regclass('public.shops') is not null),
+    (2,  '評価の履歴・公開ティア表',   to_regclass('public.shop_reviews') is not null and to_regclass('public.profiles') is not null),
+    (3,  '管理者メニュー',             to_regprocedure('public.admin_stats()') is not null),
+    (4,  '健康・翌日の体調',           to_regclass('public.day_conditions') is not null),
+    (5,  'ヘルスケアに送った量',       to_regclass('public.health_sent') is not null),
+    (6,  '0.5杯',                      exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'drinks' and c.column_name = 'cups' and c.data_type = 'numeric')),
+    (7,  '体の記録・退会',             to_regclass('public.body_logs') is not null and to_regprocedure('public.delete_my_account()') is not null),
+    (8,  '行きたいお店・好み',         to_regclass('public.wish_shops') is not null and exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'shops' and c.column_name = 'score_fav')),
+    (9,  'みんなの今日・勝った人',     to_regprocedure('public.community_stats()') is not null),
+    (10, '勝利のひとこと',             to_regclass('public.win_comments') is not null),
+    (11, '管理者メニューの強化',       to_regclass('public.announcements') is not null),
+    (12, '登録者の一覧',               to_regprocedure('public.admin_users()') is not null)
+  ) as v(part, label, ok)
+  order by v.part;
+end;
+$$;
+revoke all on function public.admin_setup_status() from public, anon;
+grant execute on function public.admin_setup_status() to authenticated;
