@@ -914,3 +914,8 @@ textarea { width: 100%; font: inherit; font-size: 16px; padding: 12px; border: 1
 .admin-user dt { color: var(--muted); white-space: nowrap; }
 .admin-user dd { white-space: nowrap; }
 .admin-user dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.admin-user .admin-actions { margin-top: 12px; }
+.admin-user.stopped { opacity: .92; border: 1px dashed var(--line); }
+.au-top em.stop { background: var(--brick); color: #fff; }
+.au-reason { display: block; margin-top: 4px; font-size: 13px; color: var(--brick); font-weight: 700; }

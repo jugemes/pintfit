@@ -829,3 +829,162 @@ end;
 $$;
 revoke all on function public.admin_setup_status() from public, anon;
 grant execute on function public.admin_setup_status() to authenticated;
+
+-- =========================================================
+-- 追加（13回目）：登録者の利用を止める・戻す・退会させる（管理者だけ）
+-- ここから下も、何度実行してもエラーになりません
+-- =========================================================
+
+-- 利用を止めている人（アプリからは読み書きできない）
+create table if not exists public.suspended_users (
+  user_id     uuid primary key references auth.users(id) on delete cascade,
+  reason      text check (char_length(reason) <= 200),
+  created_at  timestamptz not null default now(),
+  created_by  uuid references auth.users(id) on delete set null
+);
+alter table public.suspended_users enable row level security;
+revoke all on public.suspended_users from anon, authenticated;
+
+-- 利用を止められている人は、すべての表を読み書きできなくする
+-- （どの表にもかかっている「二段階認証の確認」に、この条件を足す）
+create or replace function public.mfa_ok()
+returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select (coalesce((auth.jwt() ->> 'aal') = 'aal2', false)
+          or not exists (
+            select 1 from auth.mfa_factors f
+            where f.user_id = auth.uid() and f.status = 'verified'
+          ))
+     and not exists (select 1 from public.suspended_users s where s.user_id = auth.uid());
+$$;
+revoke all on function public.mfa_ok() from public, anon;
+grant execute on function public.mfa_ok() to authenticated;
+
+-- 自分が止められているか（アプリがログインのたびに確かめる）
+create or replace function public.am_i_suspended()
+returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select exists (select 1 from public.suspended_users s where s.user_id = auth.uid());
+$$;
+revoke all on function public.am_i_suspended() from public, anon;
+grant execute on function public.am_i_suspended() to authenticated;
+
+-- 止める
+create or replace function public.admin_suspend_user(p_user uuid, p_reason text default null)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  if p_user = auth.uid() then raise exception 'target_self'; end if;
+  if exists (select 1 from public.admins a where a.user_id = p_user) then raise exception 'target_admin'; end if;
+  insert into public.suspended_users (user_id, reason, created_by)
+  values (p_user, nullif(left(trim(coalesce(p_reason, '')), 200), ''), auth.uid())
+  on conflict (user_id) do update set reason = excluded.reason, created_at = now(), created_by = excluded.created_by;
+  update public.profiles set tier_public = false, win_public = false, updated_at = now() where user_id = p_user;
+  -- ログインもできなくする（できない環境では、上の表だけで止める）
+  begin
+    update auth.users set banned_until = now() + interval '100 years' where id = p_user;
+    delete from auth.sessions where user_id = p_user;
+  exception when others then null;
+  end;
+end;
+$$;
+revoke all on function public.admin_suspend_user(uuid, text) from public, anon;
+grant execute on function public.admin_suspend_user(uuid, text) to authenticated;
+
+-- 戻す
+create or replace function public.admin_unsuspend_user(p_user uuid)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  delete from public.suspended_users where user_id = p_user;
+  begin
+    update auth.users set banned_until = null where id = p_user;
+  exception when others then null;
+  end;
+end;
+$$;
+revoke all on function public.admin_unsuspend_user(uuid) from public, anon;
+grant execute on function public.admin_unsuspend_user(uuid) to authenticated;
+
+-- 退会させる（記録もお店もすべて消える。元に戻せない）
+create or replace function public.admin_delete_user(p_user uuid)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  if p_user = auth.uid() then raise exception 'target_self'; end if;
+  if exists (select 1 from public.admins a where a.user_id = p_user) then raise exception 'target_admin'; end if;
+  delete from auth.users where id = p_user;
+end;
+$$;
+revoke all on function public.admin_delete_user(uuid) from public, anon;
+grant execute on function public.admin_delete_user(uuid) to authenticated;
+
+-- 登録者の一覧に、止めているかどうかを足す
+drop function if exists public.admin_users();
+create function public.admin_users()
+returns table (user_id uuid, email text, display_name text, created_at timestamptz, last_sign_in_at timestamptz,
+               drinks bigint, last_drink_at timestamptz, shops bigint, mfa boolean, is_admin boolean,
+               suspended boolean, suspend_reason text)
+language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  return query
+  select u.id,
+         u.email::text,
+         p.display_name,
+         u.created_at,
+         u.last_sign_in_at,
+         (select count(*) from public.drinks d where d.user_id = u.id),
+         (select max(d.drunk_at) from public.drinks d where d.user_id = u.id),
+         (select count(*) from public.shops s where s.user_id = u.id),
+         exists (select 1 from auth.mfa_factors f where f.user_id = u.id and f.status = 'verified'),
+         exists (select 1 from public.admins a where a.user_id = u.id),
+         su.user_id is not null,
+         su.reason
+    from auth.users u
+    left join public.profiles p on p.user_id = u.id
+    left join public.suspended_users su on su.user_id = u.id
+   order by u.created_at desc
+   limit 2000;
+end;
+$$;
+revoke all on function public.admin_users() from public, anon;
+grant execute on function public.admin_users() to authenticated;
+
+-- SQL の準備状況に 13回目を足す
+create or replace function public.admin_setup_status()
+returns table (part integer, label text, ok boolean)
+language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  return query
+  select v.part, v.label, v.ok from (values
+    (1,  '記録とお店',                 to_regclass('public.drinks') is not null and to_regclass('public.shops') is not null),
+    (2,  '評価の履歴・公開ティア表',   to_regclass('public.shop_reviews') is not null and to_regclass('public.profiles') is not null),
+    (3,  '管理者メニュー',             to_regprocedure('public.admin_stats()') is not null),
+    (4,  '健康・翌日の体調',           to_regclass('public.day_conditions') is not null),
+    (5,  'ヘルスケアに送った量',       to_regclass('public.health_sent') is not null),
+    (6,  '0.5杯',                      exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'drinks' and c.column_name = 'cups' and c.data_type = 'numeric')),
+    (7,  '体の記録・退会',             to_regclass('public.body_logs') is not null and to_regprocedure('public.delete_my_account()') is not null),
+    (8,  '行きたいお店・好み',         to_regclass('public.wish_shops') is not null and exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'shops' and c.column_name = 'score_fav')),
+    (9,  'みんなの今日・勝った人',     to_regprocedure('public.community_stats()') is not null),
+    (10, '勝利のひとこと',             to_regclass('public.win_comments') is not null),
+    (11, '管理者メニューの強化',       to_regclass('public.announcements') is not null),
+    (12, '登録者の一覧',               to_regprocedure('public.admin_users()') is not null),
+    (13, '利用を止める・退会させる',   to_regclass('public.suspended_users') is not null)
+  ) as v(part, label, ok)
+  order by v.part;
+end;
+$$;
+revoke all on function public.admin_setup_status() from public, anon;
+grant execute on function public.admin_setup_status() to authenticated;

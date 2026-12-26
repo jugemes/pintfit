@@ -188,6 +188,9 @@
     if (/too_many_passkeys/i.test(m)) return '登録できるパスキーの数を超えています。使っていないものを削除してください';
     if (/invalid input syntax for type integer/i.test(m)) return '0.5杯を保存するには、Supabase で6回目の SQL を実行してください';
     if (/Invalid login credentials/i.test(m)) return 'メールアドレスかパスワードが違います';
+    if (/user_banned|User is banned/i.test(m)) return 'このアカウントは利用できません';
+    if (/target_admin/.test(m)) return '管理者は選べません。先に SQL Editor で管理者から外してください';
+    if (/target_self/.test(m)) return '自分は選べません';
     if (/already registered|already been registered|already exists/i.test(m)) return 'このメールアドレスは登録済みです。ログインしてください';
     if (/at least 6|Password should/i.test(m)) return 'パスワードは6文字以上にしてください';
     if (/valid email|invalid format|validate email|Email address .* is invalid/i.test(m)) return 'メールアドレスの形式を確認してください';
@@ -367,6 +370,7 @@
       setTimeout(() => $('#mfaCode').focus(), 50);
       return;
     }
+    if (await isSuspended()) { blockSuspended(); return; }
     const prev = S.user ? S.user.id : null;
     S.user = user;
     themeFromAccount(user);
@@ -375,6 +379,21 @@
       renderAll();
       loadData();
     }
+  }
+
+  // 管理者に利用を止められた人は、ログアウトしてログイン画面に戻す
+  async function isSuspended() {
+    try {
+      const { data, error } = await sb.rpc('am_i_suspended');
+      return !error && data === true;
+    } catch (_) { return false; }
+  }
+  async function blockSuspended() {
+    try { await sb.auth.signOut({ scope: 'local' }); } catch (_) { /* そのまま進める */ }
+    setTimeout(() => {
+      showView('#authView');
+      const m = $('#authMsg'); m.className = 'msg'; m.textContent = 'このアカウントは利用できません';
+    }, 60);
   }
 
   $('#mfaForm').addEventListener('submit', async (ev) => {
@@ -1906,7 +1925,9 @@
     if (first) toastNewWins();
   }
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && S.user) loadCommunity(true);
+    if (document.visibilityState !== 'visible' || !S.user) return;
+    loadCommunity(true);
+    isSuspended().then((x) => { if (x) blockSuspended(); });
   });
   const winKey = () => `pintfit.winSeen.${S.user ? S.user.id : ''}`;
   function winSeen() { try { return localStorage.getItem(winKey()) || ''; } catch (_) { return ''; } }
@@ -2178,10 +2199,8 @@
       + `</div></div>`;
   }
   async function loadAdminExtras() {
-    const users = $('#adminUsers');
-    users.innerHTML = '<p class="hint">読み込んでいます…</p>'; $('#adminUserCount').textContent = '';
-    adminRpc('admin_users').then((rows) => { adminUserRows = rows; renderAdminUsers(); })
-      .catch((e) => { adminUserRows = []; users.innerHTML = /11回目/.test(String(e && e.message)) ? adminFail(new Error('Supabase で12回目の SQL を実行すると見られます')) : adminFail(e); });
+    adminUserRows = []; $('#adminUserCount').textContent = '';
+    loadAdminUsers();
     const daily = $('#adminDaily'), top = $('#adminTopShops'), named = $('#adminNamed'), cmts = $('#adminCmts'), ann = $('#adminAnn'), setup = $('#adminSetup');
     [daily, top, named, cmts, ann, setup].forEach((el) => { el.innerHTML = '<p class="hint">読み込んでいます…</p>'; });
     await Promise.all([
@@ -2226,18 +2245,69 @@
   const dOr = (v) => { if (!v) return 'なし'; const d = new Date(v); return `${d.getFullYear() === new Date().getFullYear() ? '' : d.getFullYear() + '/'}${d.getMonth() + 1}/${d.getDate()}`; };
   function renderAdminUsers() {
     const q = $('#adminUserQ').value.trim().toLowerCase();
-    const rows = q ? adminUserRows.filter((r) => `${r.email || ''} ${r.display_name || ''}`.toLowerCase().includes(q)) : adminUserRows;
+    const rows = q ? adminUserRows.filter((r) => `${r.email || ''} ${r.display_name || ''} ${r.suspended ? '停止中' : ''}`.toLowerCase().includes(q)) : adminUserRows;
+    const canAct = adminUserRows.length > 0 && 'user_id' in adminUserRows[0];
+    const acts = (r) => {
+      if (!canAct || r.is_admin) return '';
+      return `<div class="admin-actions" data-uid="${esc(r.user_id)}" data-email="${esc(r.email || '')}">`
+        + (r.suspended ? '<button type="button" class="btn" data-unsuspend>利用を戻す</button>' : '<button type="button" class="btn" data-suspend>利用を止める</button>')
+        + '<button type="button" class="btn danger" data-del-user>退会させる</button></div>';
+    };
     $('#adminUserCount').textContent = q ? `${rows.length} / ${adminUserRows.length}人` : `${adminUserRows.length}人`;
-    $('#adminUsers').innerHTML = rows.length ? rows.slice(0, 300).map((r) => `<div class="card admin-user">`
-      + `<div class="au-top"><b>${esc(r.email || '（メールなし）')}</b>${r.is_admin ? '<em>管理者</em>' : ''}${r.mfa ? '<em class="mfa">二段階認証</em>' : ''}</div>`
+    $('#adminUsers').innerHTML = (adminUserRows.length && !canAct ? '<p class="hint">Supabase で13回目の SQL を実行すると、利用を止める・退会させるができます</p>' : '')
+      + (rows.length ? rows.slice(0, 300).map((r) => `<div class="card admin-user${r.suspended ? ' stopped' : ''}">`
+      + `<div class="au-top"><b>${esc(r.email || '（メールなし）')}</b>${r.suspended ? '<em class="stop">停止中</em>' : ''}${r.is_admin ? '<em>管理者</em>' : ''}${r.mfa ? '<em class="mfa">二段階認証</em>' : ''}</div>`
+      + (r.suspended && r.suspend_reason ? `<small class="au-reason">理由：${esc(r.suspend_reason)}</small>` : '')
       + `<small class="au-name">${r.display_name ? esc(r.display_name) : '表示名なし'}</small>`
       + `<dl><div><dt>登録日</dt><dd>${dOr(r.created_at)}</dd></div><div><dt>最終ログイン</dt><dd>${dOr(r.last_sign_in_at)}</dd></div>`
       + `<div><dt>記録</dt><dd>${Number(r.drinks).toLocaleString('ja-JP')}件</dd></div><div><dt>最終記録</dt><dd>${dOr(r.last_drink_at)}</dd></div>`
-      + `<div><dt>お店</dt><dd>${Number(r.shops).toLocaleString('ja-JP')}軒</dd></div></dl></div>`).join('')
+      + `<div><dt>お店</dt><dd>${Number(r.shops).toLocaleString('ja-JP')}軒</dd></div></dl>${acts(r)}</div>`).join('')
       + (rows.length > 300 ? `<p class="hint">ほか ${rows.length - 300}人。探すと絞りこめます</p>` : '')
-      : `<p class="empty card">${q ? '見つかりません' : 'いません'}</p>`;
+      : `<p class="empty card">${q ? '見つかりません' : 'いません'}</p>`);
   }
   $('#adminUserQ').addEventListener('input', renderAdminUsers);
+  async function loadAdminUsers() {
+    const users = $('#adminUsers');
+    if (!adminUserRows.length) users.innerHTML = '<p class="hint">読み込んでいます…</p>';
+    try {
+      adminUserRows = await adminRpc('admin_users');
+      renderAdminUsers();
+    } catch (e) {
+      adminUserRows = []; $('#adminUserCount').textContent = '';
+      users.innerHTML = /11回目/.test(String(e && e.message)) ? adminFail(new Error('Supabase で12回目の SQL を実行すると見られます')) : adminFail(e);
+    }
+  }
+  $('#adminUsers').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('[data-suspend], [data-unsuspend], [data-del-user]');
+    if (!b) return;
+    const box = b.closest('[data-uid]');
+    const uid = box.dataset.uid, email = box.dataset.email || 'この人';
+    let name, args, done;
+    if (b.matches('[data-suspend]')) {
+      const reason = prompt(`${email} の利用を止めます。ログインできなくなり、記録も見られなくなります。\n理由のメモ（なくてもよい）`, '');
+      if (reason === null) return;
+      name = 'admin_suspend_user'; args = { p_user: uid, p_reason: reason }; done = '利用を止めました';
+    } else if (b.matches('[data-unsuspend]')) {
+      if (!confirm(`${email} の利用を戻しますか？`)) return;
+      name = 'admin_unsuspend_user'; args = { p_user: uid }; done = '利用を戻しました';
+    } else {
+      const typed = prompt(`${email} を退会させると、記録もお店もすべて消え、元に戻せません。\n確かめるため、メールアドレスを入れてください`, '');
+      if (typed === null) return;
+      if (typed.trim().toLowerCase() !== String(box.dataset.email).toLowerCase()) { toast('メールアドレスが違うので、やめました'); return; }
+      name = 'admin_delete_user'; args = { p_user: uid }; done = '退会させました';
+    }
+    b.disabled = true;
+    try {
+      await adminRpc(name, args);
+      toast(done);
+      await loadAdminUsers();
+      if (name !== 'admin_unsuspend_user') { await loadPublicTiers(); S.commAt = 0; loadCommunity(false); }
+    } catch (e) {
+      const m = String((e && e.message) || '');
+      $('#adminMsg').textContent = /11回目/.test(m) ? 'Supabase で13回目の SQL を実行すると使えます' : msg(e);
+      b.disabled = false;
+    }
+  });
   $('#adminUsersCsv').addEventListener('click', () => {
     if (!adminUserRows.length) return;
     const t = (v) => (v ? new Date(v).toLocaleString('ja-JP') : '');
