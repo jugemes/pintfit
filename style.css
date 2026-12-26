@@ -922,3 +922,20 @@ textarea { width: 100%; font: inherit; font-size: 16px; padding: 12px; border: 1
 
 .fav-kinds { flex-wrap: wrap; }
 .fav-kinds .chip i { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 5px; border-radius: 50%; background: var(--amber); color: #2a1a08; font-style: normal; font-size: 11px; font-weight: 800; }
+
+/* 月のふりかえり */
+.review { padding: 14px 16px 6px; margin-bottom: 14px; }
+.rv-head { display: flex; justify-content: space-between; align-items: baseline; }
+.rv-head b { font-size: 18px; }
+.rv-head b small { font-size: 12px; color: var(--muted); margin-left: 6px; font-weight: 700; }
+.review dl { margin: 8px 0 0; }
+.review dl div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 9px 0; border-top: 1px solid var(--hair); }
+.review dt { color: var(--muted); font-size: 14px; white-space: nowrap; }
+.review dd { margin: 0; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.review dd small { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
+#reviewBanner { margin-bottom: 10px; }
+.review-banner { display: flex; align-items: stretch; padding: 0; overflow: hidden; border-left: 6px solid var(--amber); }
+.rb-open { flex: 1; text-align: left; padding: 12px 14px; background: none; border: 0; color: var(--ink); font: inherit; }
+.rb-open b { display: block; font-size: 16px; }
+.rb-open small { color: var(--muted); font-size: 13px; }
+.rb-close { width: 48px; background: none; border: 0; color: var(--muted); font-size: 20px; }

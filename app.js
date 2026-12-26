@@ -585,6 +585,7 @@
   });
 
   function renderCal() {
+    renderReviewBanner();
     const y = S.calY, m = S.calM;
     $('#calTitle').textContent = `${y}年${m + 1}月`;
     const map = byDayMap(S.drinks);
@@ -1497,6 +1498,157 @@
     renderStats();
   }
 
+  // ---------- 月のふりかえり ----------
+  function monthSummary(y, m) {
+    const start = new Date(y, m, 1), end = new Date(y, m + 1, 1);
+    const sk = ymd(start), ek = ymd(end);
+    const list = S.drinks.filter((r) => r._day >= sk && r._day < ek);
+    const days = trackedDays(start, end);
+    const map = byDayMap(list);
+    let g = 0, ml = 0, dDays = 0, wins = 0, binge = 0, top = null;
+    list.forEach((r) => { g += alc(r); ml += vol(r); });
+    map.forEach((v, day) => {
+      if (v.g > 0) dDays++;
+      if (reachedLine(v.g)) wins++;
+      if (v.g >= BINGE_G) binge++;
+      if (v.g > 0 && (!top || v.g > top.g)) top = { day, g: v.g };
+    });
+    // 休肝日がいちばん長く続いたところ（記録を始めた日から今日まで）
+    let run = 0, best = 0;
+    const first = startDay();
+    const s0 = start > first ? start : first;
+    for (let i = 0; i < days; i++) {
+      const k = ymd(new Date(s0.getFullYear(), s0.getMonth(), s0.getDate() + i));
+      const v = map.get(k);
+      if (v && v.g > 0) run = 0; else { run++; best = Math.max(best, run); }
+    }
+    const kinds = new Map();
+    list.forEach((r) => { if (alc(r) > 0) kinds.set(r.kind, (kinds.get(r.kind) || 0) + alc(r)); });
+    const topKind = Array.from(kinds).sort((a, b) => b[1] - a[1])[0];
+    // よく行ったお店（行った日の数）と、この月にはじめて行ったお店
+    const firstVisit = new Map();
+    S.drinks.forEach((r) => { const k = keyOf(r.place); if (k && !HOME_RE.test(r.place.trim()) && (!firstVisit.has(k) || r._day < firstVisit.get(k))) firstVisit.set(k, r._day); });
+    const placeDays = new Map();
+    list.forEach((r) => {
+      const k = keyOf(r.place);
+      if (!k || HOME_RE.test(r.place.trim())) return;
+      let v = placeDays.get(k);
+      if (!v) { v = { name: r.place, days: new Set() }; placeDays.set(k, v); }
+      v.days.add(r._day);
+    });
+    const topPlace = Array.from(placeDays.values()).sort((a, b) => b.days.size - a.days.size)[0];
+    let newPlaces = 0;
+    placeDays.forEach((v, k) => { if (firstVisit.get(k) >= sk) newPlaces++; });
+    return {
+      y, m, list, days, g, ml, dDays, rest: Math.max(0, days - dDays), wins, binge, top, best,
+      week: days ? (g / days) * 7 : 0,
+      topKind: topKind ? topKind[0] : '', topPlace: topPlace ? { name: topPlace.name, days: topPlace.days.size } : null, newPlaces,
+      done: end <= parseYmd(todayKey()),
+    };
+  }
+  function reviewHtml(y, m) {
+    const r = monthSummary(y, m);
+    if (!r.list.length) return '';
+    const p = monthSummary(m ? y : y - 1, m ? m - 1 : 11);
+    let comp = '';
+    if (p.days && p.list.length) {
+      const d = Math.round(r.week - p.week);
+      comp = d === 0 ? '先月と同じくらい' : `先月より ${Math.abs(d)}g ${d < 0 ? '少なめ' : '多め'}`;
+    }
+    const rows = [
+      ['1週間あたり', `${fmtG(r.week)}${comp ? `<small>${comp}</small>` : ''}`],
+      ['目安（週140g）', r.week <= WEEK_GUIDE_G ? 'おさまっている' : `${Math.round(r.week - WEEK_GUIDE_G)}g こえている`],
+      r.top ? ['いちばん飲んだ日', `${mdOf(parseYmd(r.top.day))}<small>ビール ${fmtMl(beerMl(r.top.g))} ぶん</small>`] : null,
+      ['休肝日の連続', r.best ? `いちばん長くて ${r.best}日` : 'なし'],
+      r.binge ? ['飲みすぎた日（60g以上）', `${r.binge}日`] : null,
+      r.topKind ? ['よく飲んだお酒', esc(r.topKind)] : null,
+      r.topPlace ? ['よく行ったお店', `${esc(r.topPlace.name)}<small>${r.topPlace.days}日</small>`] : null,
+      r.newPlaces ? ['はじめてのお店', `${r.newPlaces}軒`] : null,
+    ].filter(Boolean);
+    return `<div class="card review"><div class="rv-head"><b>${m + 1}月のふりかえり${r.done ? '' : '<small>ここまで</small>'}</b>`
+      + `<button type="button" class="link-btn" data-review-img="${y}-${m}">画像にする</button></div>`
+      + `<dl>${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl></div>`;
+  }
+  // 画像にして保存・共有（写真に残したり、友達に送ったりする用）
+  async function reviewImage(y, m) {
+    const r = monthSummary(y, m);
+    const c = document.createElement('canvas');
+    const W = 1080, H = 1350;
+    c.width = W; c.height = H;
+    const x = c.getContext('2d');
+    const font = (w, px) => `${w} ${px}px "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", sans-serif`;
+    x.fillStyle = '#f6efe4'; x.fillRect(0, 0, W, H);
+    // 上の帯（ビールの色と泡）
+    x.fillStyle = '#e39a2d'; x.fillRect(0, 0, W, 430);
+    x.fillStyle = '#fff8ea'; x.fillRect(0, 410, W, 28);
+    x.fillStyle = '#2a1a08';
+    x.font = font(800, 44); x.fillText('Pintfit', 80, 110);
+    x.font = font(700, 56); x.fillText(`${y}年${m + 1}月のふりかえり${r.done ? '' : '（途中）'}`, 80, 195);
+    x.font = font(800, 120); x.fillText(fmtG(r.g), 76, 388);
+    x.font = font(700, 34); x.fillText('純アルコール', 84, 272);
+    const rows = [
+      ['飲んだ日', `${r.dDays}日`], ['休肝日', `${r.rest}日`], ['1週間あたり', fmtG(r.week)],
+      ['休肝日の連続', r.best ? `${r.best}日` : 'なし'], ['WIN', `${r.wins}回`],
+      ['よく飲んだお酒', r.topKind || '—'], ['よく行ったお店', r.topPlace ? r.topPlace.name : '—'],
+    ];
+    let yy = 540;
+    rows.forEach(([k, v]) => {
+      x.fillStyle = '#7a6a58'; x.font = font(700, 38); x.fillText(k, 80, yy);
+      x.fillStyle = '#2a1a08'; x.font = font(800, 48);
+      let t = v; while (x.measureText(t).width > 560 && t.length > 1) t = t.slice(0, -1);
+      if (t !== v) t = t.slice(0, -1) + '…';
+      x.textAlign = 'right'; x.fillText(t, W - 80, yy); x.textAlign = 'left';
+      x.fillStyle = '#e6dccb'; x.fillRect(80, yy + 34, W - 160, 2);
+      yy += 102;
+    });
+    const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
+    const name = `pintfit-${y}-${String(m + 1).padStart(2, '0')}.png`;
+    const file = new File([blob], name, { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+  $('#statBody').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-review-img]');
+    if (!b) return;
+    const [y, m] = b.dataset.reviewImg.split('-').map(Number);
+    reviewImage(y, m);
+  });
+  // 月が変わったら、カレンダーの上で先月のふりかえりを知らせる（見たら、または × で消える）
+  const reviewKey = () => `pintfit.reviewSeen.${S.user ? S.user.id : ''}`;
+  function renderReviewBanner() {
+    const box = $('#reviewBanner');
+    const t = parseYmd(todayKey());
+    const py = t.getMonth() ? t.getFullYear() : t.getFullYear() - 1, pm = t.getMonth() ? t.getMonth() - 1 : 11;
+    const tag = `${py}-${pm}`;
+    let seen = '';
+    try { seen = localStorage.getItem(reviewKey()) || ''; } catch (_) { /* なくてもよい */ }
+    const r = seen === tag || t.getDate() > 15 ? null : monthSummary(py, pm);
+    if (!r || !r.list.length) { box.hidden = true; box.innerHTML = ''; return; }
+    box.hidden = false;
+    box.innerHTML = `<div class="card review-banner"><button type="button" class="rb-open" data-review-open="${tag}">`
+      + `<b>${pm + 1}月のふりかえり</b><small>純アルコール ${fmtG(r.g)}・休肝日 ${r.rest}日・WIN ${r.wins}回</small></button>`
+      + `<button type="button" class="rb-close" data-review-close="${tag}" aria-label="閉じる">×</button></div>`;
+  }
+  $('#reviewBanner').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-review-open], [data-review-close]');
+    if (!b) return;
+    const tag = b.dataset.reviewOpen || b.dataset.reviewClose;
+    try { localStorage.setItem(reviewKey(), tag); } catch (_) { /* なくてもよい */ }
+    if (b.dataset.reviewOpen) {
+      const [y, m] = tag.split('-').map(Number);
+      S.statMode = 'month'; S.statY = y; S.statM = m;
+      $$('[data-stat]').forEach((x) => x.classList.toggle('on', x.dataset.stat === 'month'));
+      $('[data-tab="stats"]').click();
+      setTimeout(() => { const el = $('.review'); if (el) window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 76); }, 50);
+    } else renderReviewBanner();
+  });
+
   function barRows(rows, fmt) {
     const max = Math.max(1, ...rows.map((r) => r.v));
     return rows.map((r) => `<div class="bar-row${r.v ? '' : ' zero'}"><span class="lbl">${esc(r.label)}</span>`
@@ -1527,7 +1679,8 @@
       return;
     }
 
-    let html = '<div class="stats-grid">'
+    let html = year ? '' : reviewHtml(S.statY, S.statM);
+    html += '<div class="stats-grid">'
       + `<div class="card stat"><span>総量</span><b>${fmtMl(ml)}</b><small>${cups}杯</small></div>`
       + `<div class="card stat"><span>純アルコール</span><b>${fmtG(g)}</b><small>ビール中瓶 約${Math.round(g / 20 * 10) / 10}本ぶん</small></div>`
       + `<div class="card stat"><span>1日あたり平均</span><b>${days ? fmtMl(ml / days) : '—'}</b><small>純アルコール ${days ? fmtG(g / days) : '—'}</small></div>`
@@ -2025,6 +2178,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2026-12-26-3', title: '月のふりかえり', body: ['集計の「月ごと」の上に、その月のふりかえりが出ます。先月との比べ、いちばん飲んだ日、休肝日の連続、よく行ったお店など', '「画像にする」で、写真に保存したり友達に送ったりできます', '月が変わると、カレンダーの上に先月のふりかえりが出ます'] },
     { id: '2026-12-26-2', title: 'よく飲むお酒', body: ['設定の「よく飲むお酒」で選んだお酒が、記録のときの一覧の上に出ます', '選んだ順に並びます。「お酒を足す」でも、その順に出ます'] },
     { id: '2026-12-26', title: '果実酒', body: ['お酒の種類に「果実酒」を足しました。梅酒やあんず酒など', '量は果実酒そのものの量です。ソーダや水は含めません', '度数は12%で入ります。お酒に合わせて変えられます'] },
     { id: '2026-12-25-3', title: 'ロゴでホームへ・勝利のひとこと', body: ['上の「Pintfit」を押すと、今日のカレンダーに戻って読み直します', 'WIN した日に、その日の画面から「勝利のひとこと」を入れられます。お知らせの「勝った人」に出ます'] },
