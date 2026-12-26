@@ -939,3 +939,9 @@ textarea { width: 100%; font: inherit; font-size: 16px; padding: 12px; border: 1
 .rb-open b { display: block; font-size: 16px; }
 .rb-open small { color: var(--muted); font-size: 13px; }
 .rb-close { width: 48px; background: none; border: 0; color: var(--muted); font-size: 20px; }
+
+/* 場所の候補 */
+.place-sugs { display: flex; gap: 6px; overflow-x: auto; margin: -2px 0 10px; padding-bottom: 2px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.place-sugs:empty { display: none; }
+.place-sugs::-webkit-scrollbar { display: none; }
+.place-sug { flex: none; min-height: 36px; padding: 4px 12px; font-size: 14px; white-space: nowrap; max-width: 70vw; overflow: hidden; text-overflow: ellipsis; }

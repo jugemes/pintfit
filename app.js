@@ -775,9 +775,9 @@
     $('#shopBlocks').innerHTML = f.shops.map((sh, si) => `<div class="hop-block" data-si="${si}">`
       + '<div class="place-time">'
       + `<label class="field"><span>${multi ? `${si + 1}軒目` : '場所'}</span>`
-      + `<input type="text" list="placeList" maxlength="60" data-place value="${esc(sh.place)}" placeholder="${si === 0 ? '店名・自宅など' : '店名'}"></label>`
+      + `<input type="text" maxlength="60" data-place value="${esc(sh.place)}" placeholder="${si === 0 ? '店名・自宅など' : '店名'}" autocomplete="off"></label>`
       + `<div class="field"><span>${multi ? '入った時刻' : '時刻'}</span>${timePickHtml(sh.time)}</div>`
-      + '</div><p class="night-hint" hidden></p>'
+      + `</div><div class="place-sugs" data-sugs>${placeSugHtml(sh.place)}</div><p class="night-hint" hidden></p>`
       + `<div class="field"><span>お酒</span>`
       + sh.lines.map((ln, li) => `<div data-li="${li}">${lineHtml(ln, edit ? li > 0 : sh.lines.length > 1)}</div>`).join('')
       + `<button type="button" class="btn add-line" data-add>＋ お酒を追加</button>`
@@ -833,6 +833,14 @@
     const t = ev.target;
     const { sh, ln, lineEl } = where(t);
     if (!sh) return;
+    const sug = t.closest('[data-sug]');
+    if (sug) {
+      const block = sug.closest('.hop-block');
+      sh.place = sug.dataset.sug;
+      block.querySelector('[data-place]').value = sh.place;
+      block.querySelector('[data-sugs]').innerHTML = placeSugHtml(sh.place);
+      return;
+    }
     const step = t.closest('[data-step]');
     const half = t.closest('[data-half]');
     if ((step || half) && ln) {
@@ -855,7 +863,11 @@
     const t = ev.target;
     const { sh, ln } = where(t);
     if (!sh) return;
-    if (t.matches('[data-place]')) { sh.place = t.value; return; }
+    if (t.matches('[data-place]')) {
+      sh.place = t.value;
+      t.closest('.hop-block').querySelector('[data-sugs]').innerHTML = placeSugHtml(t.value);
+      return;
+    }
     if (t.matches('[data-th], [data-tm]')) {
       const box = t.closest('.time-pick');
       sh.time = `${pad(Number(box.querySelector('[data-th]').value))}:${pad(Number(box.querySelector('[data-tm]').value))}`;
@@ -883,12 +895,26 @@
     }
   });
 
+  // 場所の候補：行ったことのある場所（最近行った順）→ 評価したお店 → 行きたいお店
+  let placeCands = [];
   function fillPlaceList() {
-    const set = new Set();
-    S.shops.forEach((s) => set.add(s.name));
-    S.wishes.forEach((w) => set.add(w.name));
-    for (let i = S.drinks.length - 1; i >= 0 && set.size < 80; i--) placesOf(S.drinks[i]).forEach((p) => set.add(p));
-    $('#placeList').innerHTML = Array.from(set).map((p) => `<option value="${esc(p)}"></option>`).join('');
+    const seen = new Map();
+    const add = (name, last) => {
+      const n = String(name || '').trim();
+      const k = keyOf(n);
+      if (!k || seen.has(k)) return;
+      seen.set(k, { name: n, key: k, last });
+    };
+    for (let i = S.drinks.length - 1; i >= 0; i--) placesOf(S.drinks[i]).forEach((p) => add(p, S.drinks[i]._d));
+    S.shops.forEach((s) => add(s.name, null));
+    S.wishes.forEach((w) => add(w.name, null));
+    placeCands = Array.from(seen.values());
+  }
+  // 何も入れていないときは最近の場所を、入れているときは名前に含むものを出す
+  function placeSugHtml(q) {
+    const k = keyOf(q);
+    const list = (k ? placeCands.filter((c) => c.key !== k && c.key.includes(k)) : placeCands).slice(0, k ? 8 : 6);
+    return list.map((c) => `<button type="button" class="chip place-sug" data-sug="${esc(c.name)}">${esc(c.name)}</button>`).join('');
   }
 
   // 新しい記録の時刻の初期値。入力した順に並ぶように、その日の最後の記録より必ず後にする
@@ -2178,6 +2204,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2026-12-26-4', title: '場所の候補', body: ['記録の「場所」の下に、最近行った場所が並びます。押すとそのまま入ります', '文字を入れると、名前に含むお店にしぼれます'] },
     { id: '2026-12-26-3', title: '月のふりかえり', body: ['集計の「月ごと」の上に、その月のふりかえりが出ます。先月との比べ、いちばん飲んだ日、休肝日の連続、よく行ったお店など', '「画像にする」で、写真に保存したり友達に送ったりできます', '月が変わると、カレンダーの上に先月のふりかえりが出ます'] },
     { id: '2026-12-26-2', title: 'よく飲むお酒', body: ['設定の「よく飲むお酒」で選んだお酒が、記録のときの一覧の上に出ます', '選んだ順に並びます。「お酒を足す」でも、その順に出ます'] },
     { id: '2026-12-26', title: '果実酒', body: ['お酒の種類に「果実酒」を足しました。梅酒やあんず酒など', '量は果実酒そのものの量です。ソーダや水は含めません', '度数は12%で入ります。お酒に合わせて変えられます'] },
