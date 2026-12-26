@@ -945,3 +945,11 @@ textarea { width: 100%; font: inherit; font-size: 16px; padding: 12px; border: 1
 .place-sugs:empty { display: none; }
 .place-sugs::-webkit-scrollbar { display: none; }
 .place-sug { flex: none; min-height: 36px; padding: 4px 12px; font-size: 14px; white-space: nowrap; max-width: 70vw; overflow: hidden; text-overflow: ellipsis; }
+
+/* 未送信の記録 */
+#outboxBar { margin-bottom: 10px; }
+.outbox-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px 10px 16px; border-left: 6px solid var(--brick); }
+.outbox-bar b { display: block; font-size: 16px; }
+.outbox-bar small { color: var(--muted); font-size: 13px; }
+.outbox-bar .btn { min-height: 44px; padding: 0 14px; white-space: nowrap; }
+em.pending { font-style: normal; font-weight: 700; font-size: 11px; color: #fff; background: var(--brick); border-radius: 999px; padding: 1px 7px; margin-right: 6px; }

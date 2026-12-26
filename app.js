@@ -204,7 +204,7 @@
     if (/valid email|invalid format|validate email|Email address .* is invalid/i.test(m)) return 'メールアドレスの形式を確認してください';
     if (/Email not confirmed/i.test(m)) return 'メールアドレスの確認が済んでいません';
     if (/rate limit|too many/i.test(m)) return 'しばらく待ってからお試しください';
-    if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return '通信に失敗しました';
+    if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return '電波がないか、通信に失敗しました。つながってからもう一度お試しください';
     if (/win_comments/i.test(m)) return '勝利のひとことを使うには、Supabase で10回目の SQL を実行してください';
     if (/wish_shops/i.test(m)) return '行きたいお店を使うには、Supabase で8回目の SQL を実行してください';
     if (/score_fav/i.test(m)) return '好みを入れるには、Supabase で8回目の SQL を実行してください';
@@ -332,7 +332,9 @@
   });
 
   $('#logoutBtn').addEventListener('click', async () => {
-    if (!confirm('ログアウトしますか？')) return;
+    const n = outbox().length;
+    if (!confirm(n ? `まだ送っていない記録が ${n}件あります。この端末に残しておき、次にログインしたときに送ります。ログアウトしますか？` : 'ログアウトしますか？')) return;
+    try { localStorage.removeItem(cacheKey()); } catch (_) { /* なくてもよい */ }
     await sb.auth.signOut();
   });
 
@@ -350,7 +352,8 @@
   async function setUser(user) {
     if (!user) {
       S.user = null;
-      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false; S.conditions = new Map(); S.hkSent = {}; S.hkRemote = false; S.body = []; S.wishes = []; S.comm = null; S.wins = null; S.commAt = 0; S.winCmts = new Map(); S.ready = {}; S.ann = []; S.favKinds = [];
+      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false; S.conditions = new Map(); S.hkSent = {}; S.hkRemote = false; S.body = []; S.wishes = []; S.comm = null; S.wins = null; S.commAt = 0; S.winCmts = new Map(); S.ready = {}; S.ann = []; S.favKinds = []; S.offlineView = false; S.loaded = false;
+      $('#outboxBar').hidden = true;
       $('#authPw').value = '';
       closeSheets();
       showView('#authView');
@@ -451,13 +454,106 @@
       const [d, s] = await Promise.all([fetchAll('drinks', 'drunk_at'), fetchAll('shops', 'created_at')]);
       S.drinks = d.map(norm).sort(byTime);
       S.shops = s.map(normShop);
+      S.offlineView = false;
+      S.loaded = true;
+      mergeOutbox();
       renderAll();
     } catch (e) {
-      toast(msg(e));
+      let cache = null;
+      try { cache = JSON.parse(localStorage.getItem(cacheKey()) || 'null'); } catch (_) { cache = null; }
+      if (isNetErr(e) && cache && Array.isArray(cache.drinks)) {
+        S.drinks = cache.drinks.map(norm).sort(byTime);
+        S.shops = (cache.shops || []).map(normShop);
+        S.offlineView = true;
+        S.loaded = true;
+        mergeOutbox();
+        renderAll();
+        toast('電波がないので、前に読んだ記録を出しています');
+      } else {
+        mergeOutbox();
+        renderAll();
+        toast(msg(e));
+      }
       return;
     }
+    flushOutbox(false);
     loadExtras();
   }
+
+  // ---------- 電波がないときの記録 ----------
+  // 新しい記録は、送れなかったらこの端末に置いておき、つながったら送る（同じ記録が二重にならないよう、id は先に決める）
+  const isNetErr = (e) => !navigator.onLine || /Failed to fetch|NetworkError|Load failed|fetch failed/i.test(String((e && e.message) || e || ''));
+  const outKey = () => `pintfit.outbox.${S.user ? S.user.id : ''}`;
+  const cacheKey = () => `pintfit.cache.${S.user ? S.user.id : ''}`;
+  function outbox() {
+    try { const a = JSON.parse(localStorage.getItem(outKey()) || '[]'); return Array.isArray(a) ? a : []; } catch (_) { return []; }
+  }
+  function setOutbox(a) {
+    try { if (a.length) localStorage.setItem(outKey(), JSON.stringify(a)); else localStorage.removeItem(outKey()); } catch (_) { /* 入りきらないときはそのまま */ }
+    paintOutbox();
+  }
+  const newId = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID()
+    : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = (Math.random() * 16) | 0; return (c === 'x' ? r : ((r & 3) | 8)).toString(16); }));
+  const pendRow = (raw) => ({ ...norm(raw), _pending: true });
+  // 電波がないときに開いても出せるよう、読んだ記録の控えをこの端末に残す（送っていない分は別に置いてある）
+  function saveCache() {
+    if (!S.user || !S.loaded) return;
+    const drinks = S.drinks.filter((x) => !x._pending).map(({ _d, _day, _pending, ...r }) => r);
+    try { localStorage.setItem(cacheKey(), JSON.stringify({ drinks, shops: S.shops })); } catch (_) { /* 入りきらなければ控えなし */ }
+  }
+  function mergeOutbox() {
+    const q = outbox();
+    paintOutbox();
+    if (!q.length) return;
+    const ids = new Set(q.map((r) => r.id));
+    S.drinks = S.drinks.filter((x) => !ids.has(x.id)).concat(q.map(pendRow)).sort(byTime);
+  }
+  // 端末に置いた記録を直す・消す（まだ送っていないので、端末の中だけで済む）
+  function editOutbox(id, fn) {
+    const q = outbox();
+    const i = q.findIndex((r) => r.id === id);
+    if (i < 0) return null;
+    const next = fn(q[i]);
+    if (next) q[i] = next; else q.splice(i, 1);
+    setOutbox(q);
+    return next;
+  }
+  let flushing = false;
+  async function flushOutbox(manual) {
+    const q = outbox();
+    if (!S.user || !q.length || flushing) return;
+    flushing = true;
+    try {
+      const { error } = await sb.from('drinks').upsert(q, { onConflict: 'id' });
+      if (error) throw error;
+      // 送っている間に足したり直したりした分は残す
+      const sent = new Set(q.map((r) => JSON.stringify(r)));
+      const rest = outbox().filter((r) => !sent.has(JSON.stringify(r)));
+      setOutbox(rest);
+      const restIds = new Set(rest.map((r) => r.id));
+      const sentIds = new Set(q.map((r) => r.id));
+      S.drinks = S.drinks.map((x) => (sentIds.has(x.id) && !restIds.has(x.id) ? { ...x, _pending: false } : x));
+      renderAll();
+      toast(`この端末に置いていた記録 ${q.length}件を送りました`);
+      if (S.offlineView) loadData();
+    } catch (e) {
+      if (manual) toast(isNetErr(e) ? 'まだつながっていません' : msg(e));
+    } finally {
+      flushing = false;
+    }
+  }
+  function paintOutbox() {
+    const box = $('#outboxBar');
+    const n = S.user ? outbox().length : 0;
+    box.hidden = !n;
+    box.innerHTML = n ? `<div class="card outbox-bar"><div><b>未送信 ${n}件</b><small>電波が戻ったら送ります</small></div>`
+      + '<button type="button" class="btn" data-flush>今すぐ送る</button></div>' : '';
+  }
+  $('#outboxBar').addEventListener('click', (ev) => { if (ev.target.closest('[data-flush]')) flushOutbox(true); });
+  window.addEventListener('online', () => {
+    if (!S.user) return;
+    if (outbox().length) flushOutbox(false); else if (S.offlineView) loadData();
+  });
   async function loadExtras() {
     try { S.reviews = await fetchAll('shop_reviews', 'created_at'); } catch (_) { S.reviews = []; }
     try {
@@ -563,6 +659,7 @@
 
   function renderAll() {
     if (!S.user) return;
+    saveCache();
     if (S.tab === 'cal') renderCal();
     else if (S.tab === 'health') renderHealth();
     else if (S.tab === 'stats') renderStats();
@@ -666,7 +763,7 @@
       html += items.map((r) => `<div class="entry-row"><button type="button" class="entry" data-drink="${esc(r.id)}">`
         + `<span class="entry-time">${timeLabel(r._d)}</span>`
         + `<span class="entry-main"><b>${esc(r.kind)}　${fmtMl(r.volume_ml)}${r.cups !== 1 ? ' × ' + r.cups : ''}</b>`
-        + `<small>${esc([r.place, r.note].filter(Boolean).join(' ／ '))}${r.place || r.note ? '　' : ''}${r.abv}%・${fmtG(alc(r))}</small></span></button>`
+        + `<small>${r._pending ? '<em class="pending">未送信</em>' : ''}${esc([r.place, r.note].filter(Boolean).join(' ／ '))}${r.place || r.note ? '　' : ''}${r.abv}%・${fmtG(alc(r))}</small></span></button>`
         + (plusIds.has(r.id) ? `<button type="button" class="plus1" data-plus="${esc(r.id)}" aria-label="${esc(r.kind)}をもう1杯">＋1</button>` : '')
         + '</div>').join('');
     }
@@ -696,9 +793,14 @@
     const cups = Math.round((Number(r.cups) + 1) * 10) / 10;
     if (cups > 99) return;
     btn.disabled = true;
-    const { data, error } = await sb.from('drinks').update({ cups }).eq('id', r.id).select().single();
-    if (error) { btn.disabled = false; toast(msg(error)); return; }
-    const up = norm(data);
+    let up;
+    const local = r._pending ? editOutbox(r.id, (x) => ({ ...x, cups })) : null;
+    if (local) up = pendRow(local);
+    else {
+      const { data, error } = await sb.from('drinks').update({ cups }).eq('id', r.id).select().single();
+      if (error) { btn.disabled = false; toast(msg(error)); return; }
+      up = norm(data);
+    }
     S.drinks = S.drinks.filter((x) => x.id !== up.id).concat([up]).sort(byTime);
     renderAll();
     toast(`${up.kind} ${fmtMl(up.volume_ml)} × ${up.cups}`);
@@ -995,9 +1097,18 @@
     if (!rows.length) { m.textContent = 'お酒を1つ以上入れてください'; return; }
     const btn = $('#drinkSave');
     btn.disabled = true;
+    let offline = null;
     try {
       let saved;
-      if (S.editDrink) {
+      if (S.editDrink && S.editDrink._pending) {
+        // まだ送っていない記録を直す：端末の中で直す。足したお酒も端末に置く
+        const up = editOutbox(S.editDrink.id, (r) => ({ ...r, ...rows[0] }));
+        if (!up) throw new Error('この記録はもう送られています。閉じてからもう一度開いてください');
+        const at = new Date().toISOString();
+        const more = rows.slice(1).map((r) => ({ id: newId(), ...r, user_id: S.user.id, created_at: at }));
+        if (more.length) setOutbox(outbox().concat(more));
+        offline = [up].concat(more);
+      } else if (S.editDrink) {
         const res = await sb.from('drinks').update(rows[0]).eq('id', S.editDrink.id).select().single();
         if (res.error) throw res.error;
         saved = [res.data];
@@ -1013,11 +1124,17 @@
           saved = saved.concat(add.data);
         }
       } else {
-        const res = await sb.from('drinks').insert(rows.map((r) => ({ ...r, user_id: S.user.id }))).select();
-        if (res.error) throw res.error;
-        saved = res.data;
+        const payload = rows.map((r) => ({ id: newId(), ...r, user_id: S.user.id }));
+        const res = await sb.from('drinks').insert(payload).select();
+        if (res.error) {
+          if (!isNetErr(res.error)) throw res.error;
+          const at = new Date().toISOString();
+          const local = payload.map((r) => ({ ...r, created_at: at }));
+          setOutbox(outbox().concat(local));
+          offline = local;
+        } else saved = res.data;
       }
-      const newRows = saved.map(norm);
+      const newRows = offline ? offline.map(pendRow) : saved.map(norm);
       const ids = new Set(newRows.map((r) => r.id));
       S.drinks = S.drinks.filter((x) => !ids.has(x.id)).concat(newRows).sort(byTime);
       const row = newRows[0];
@@ -1027,7 +1144,8 @@
       renderAll();
       const g = newRows.reduce((a, r) => a + alc(r), 0);
       const cups = newRows.reduce((a, r) => a + r.cups, 0);
-      toast(!S.editDrink ? `記録しました　${cups}杯・${fmtG(g)}`
+      if (offline && !S.editDrink) toast('電波がないので、この端末に置きました。つながったら送ります');
+      else toast(!S.editDrink ? `記録しました　${cups}杯・${fmtG(g)}`
         : newRows.length > 1 ? `${newRows.slice(1).map((r) => r.kind).join('・')}を追加しました` : '保存しました');
     } catch (e) {
       m.textContent = msg(e);
@@ -1039,8 +1157,12 @@
   $('#drinkDelete').addEventListener('click', async () => {
     const r = S.editDrink;
     if (!r || !confirm('この記録を削除しますか？')) return;
-    const { error } = await sb.from('drinks').delete().eq('id', r.id);
-    if (error) { $('#drinkMsg').textContent = msg(error); return; }
+    // まだ送っていない記録は、端末から消すだけ
+    if (r._pending && outbox().some((x) => x.id === r.id)) editOutbox(r.id, () => null);
+    else {
+      const { error } = await sb.from('drinks').delete().eq('id', r.id);
+      if (error) { $('#drinkMsg').textContent = msg(error); return; }
+    }
     S.drinks = S.drinks.filter((x) => x.id !== r.id);
     closeSheets(); renderAll(); toast('削除しました');
   });
@@ -2128,6 +2250,7 @@
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible' || !S.user) return;
     loadCommunity(true);
+    flushOutbox(false);
     isSuspended().then((x) => { if (x) blockSuspended(); });
   });
   const winKey = () => `pintfit.winSeen.${S.user ? S.user.id : ''}`;
@@ -2204,6 +2327,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2026-12-27', title: '電波がないときも記録', body: ['地下のお店など電波がないところで記録すると、この端末に置いておき、つながったら送ります', 'まだ送っていない記録には「未送信」と出ます。直したり消したりもできます', '電波がなくてもアプリを開けます。前に読んだ記録が出ます'] },
     { id: '2026-12-26-4', title: '場所の候補', body: ['記録の「場所」の下に、最近行った場所が並びます。押すとそのまま入ります', '文字を入れると、名前に含むお店にしぼれます'] },
     { id: '2026-12-26-3', title: '月のふりかえり', body: ['集計の「月ごと」の上に、その月のふりかえりが出ます。先月との比べ、いちばん飲んだ日、休肝日の連続、よく行ったお店など', '「画像にする」で、写真に保存したり友達に送ったりできます', '月が変わると、カレンダーの上に先月のふりかえりが出ます'] },
     { id: '2026-12-26-2', title: 'よく飲むお酒', body: ['設定の「よく飲むお酒」で選んだお酒が、記録のときの一覧の上に出ます', '選んだ順に並びます。「お酒を足す」でも、その順に出ます'] },
@@ -2947,6 +3071,9 @@
     }
   });
   applyTheme(themeNow());
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    navigator.serviceWorker.register('./sw.js').catch(() => { /* なくても動く */ });
+  }
 
   // ---------- CSV 書き出し ----------
   function downloadCsv(name, rows) {
