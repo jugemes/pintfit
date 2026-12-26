@@ -953,3 +953,19 @@ textarea { width: 100%; font: inherit; font-size: 16px; padding: 12px; border: 1
 .outbox-bar small { color: var(--muted); font-size: 13px; }
 .outbox-bar .btn { min-height: 44px; padding: 0 14px; white-space: nowrap; }
 em.pending { font-style: normal; font-weight: 700; font-size: 11px; color: #fff; background: var(--brick); border-radius: 999px; padding: 1px 7px; margin-right: 6px; }
+
+.import-btn { margin-top: 10px; }
+.import-sum { padding-top: 2px; }
+.import-sum dl div:first-child { border-top: 0; }
+.imp-row { padding: 10px 0; border-top: 1px solid var(--hair); }
+.imp-row:first-child { border-top: 0; }
+.imp-row b { display: block; }
+.imp-row small { color: var(--muted); font-size: 13px; }
+
+.log-row { padding: 10px 0; border-top: 1px solid var(--hair); }
+.log-row:first-child { border-top: 0; }
+.log-row div { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.log-row b { font-size: 15px; }
+.log-row span { font-size: 14px; word-break: break-all; }
+.log-row p { margin: 2px 0 0; font-size: 13px; color: var(--ink); }
+.log-row small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; word-break: break-all; }

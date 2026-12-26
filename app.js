@@ -2327,6 +2327,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2026-12-27-2', title: 'CSV の取り込み', body: ['設定の「データ」から、飲酒記録を CSV で取り込めます。書き出した CSV や、ほかのアプリの記録を移せます', 'もう入っている記録は、二重にならないよう飛ばします'] },
     { id: '2026-12-27', title: '電波がないときも記録', body: ['地下のお店など電波がないところで記録すると、この端末に置いておき、つながったら送ります', 'まだ送っていない記録には「未送信」と出ます。直したり消したりもできます', '電波がなくてもアプリを開けます。前に読んだ記録が出ます'] },
     { id: '2026-12-26-4', title: '場所の候補', body: ['記録の「場所」の下に、最近行った場所が並びます。押すとそのまま入ります', '文字を入れると、名前に含むお店にしぼれます'] },
     { id: '2026-12-26-3', title: '月のふりかえり', body: ['集計の「月ごと」の上に、その月のふりかえりが出ます。先月との比べ、いちばん飲んだ日、休肝日の連続、よく行ったお店など', '「画像にする」で、写真に保存したり友達に送ったりできます', '月が変わると、カレンダーの上に先月のふりかえりが出ます'] },
@@ -2536,7 +2537,7 @@
   // 管理者メニュー：1つの欄の読み込みに失敗しても、ほかの欄は出す
   const adminFail = (e) => {
     const m = String((e && e.message) || '');
-    return `<p class="hint">${esc(/not_admin/.test(m) ? '管理者として確認できませんでした' : /1[12]回目/.test(m) ? m : msg(e))}</p>`;
+    return `<p class="hint">${esc(/not_admin/.test(m) ? '管理者として確認できませんでした' : /1[1-4]回目/.test(m) ? m : msg(e))}</p>`;
   };
   async function adminRpc(name, args) {
     const { data, error } = await sb.rpc(name, args || {});
@@ -2555,6 +2556,7 @@
     loadAdminUsers();
     const daily = $('#adminDaily'), top = $('#adminTopShops'), named = $('#adminNamed'), cmts = $('#adminCmts'), ann = $('#adminAnn'), setup = $('#adminSetup');
     [daily, top, named, cmts, ann, setup].forEach((el) => { el.innerHTML = '<p class="hint">読み込んでいます…</p>'; });
+    $('#adminLogs').innerHTML = '<p class="hint">読み込んでいます…</p>';
     await Promise.all([
       adminRpc('admin_daily', { p_days: 30 }).then((rows) => {
         if (!rows.length) { daily.innerHTML = '<p class="hint">まだありません</p>'; return; }
@@ -2587,6 +2589,14 @@
             + '<div class="admin-actions one"><button type="button" class="btn" data-ann-remove>消す</button></div></div>'; }).join('')
           : '<p class="empty card">まだありません</p>';
       }).catch((e) => { ann.innerHTML = adminFail(e); }),
+      adminRpc('admin_logs').then((rows) => {
+        const logs = $('#adminLogs');
+        logs.innerHTML = rows.length ? '<div class="card admin-list">' + rows.map((r) => { const d = new Date(r.at);
+          return `<div class="log-row"><div><b>${esc(r.action)}</b>${r.target ? `<span>${esc(r.target)}</span>` : ''}</div>`
+            + (r.detail ? `<p>${esc(r.detail)}</p>` : '')
+            + `<small>${d.getMonth() + 1}/${d.getDate()} ${hm(d)}・${esc(r.admin_email || '')}</small></div>`; }).join('') + '</div>'
+          : '<p class="empty card">まだありません</p>';
+      }).catch((e) => { $('#adminLogs').innerHTML = /11回目/.test(String(e && e.message)) ? adminFail(new Error('Supabase で14回目の SQL を実行すると見られます')) : adminFail(e); }),
       adminRpc('admin_setup_status').then((rows) => {
         setup.innerHTML = rows.map((r) => `<div class="setup-row${r.ok ? ' ok' : ''}"><span>${Number(r.part)}回目</span><b>${esc(r.label)}</b><em>${r.ok ? '実行済み' : 'まだ'}</em></div>`).join('');
       }).catch((e) => { setup.innerHTML = adminFail(e); }),
@@ -3097,6 +3107,158 @@
       rows.push([r._day, `${ymd(d)} ${hm(d)}`, r.kind, r.volume_ml, r.cups, r.abv, Math.round(alc(r) * 10) / 10, r.place || '', r.note || '']);
     });
     downloadCsv(`pintfit-drinks-${stamp()}.csv`, rows);
+  });
+  // ---------- CSV の取り込み ----------
+  // Pintfit で書き出した CSV のほか、見出しに「日時・種類・量・杯数・度数・場所・メモ」があれば読める
+  function parseCsv(text) {
+    const rows = [];
+    let row = [], cell = '', q = false;
+    const t = text.replace(/^\ufeff/, '');
+    for (let i = 0; i < t.length; i++) {
+      const c = t[i];
+      if (q) {
+        if (c === '"') { if (t[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c;
+      } else if (c === '"') q = true;
+      else if (c === ',' || c === '\t') { row.push(cell); cell = ''; }
+      else if (c === '\n' || c === '\r') {
+        if (c === '\r' && t[i + 1] === '\n') i++;
+        row.push(cell); cell = '';
+        if (row.some((x) => x.trim() !== '')) rows.push(row);
+        row = [];
+      } else cell += c;
+    }
+    row.push(cell);
+    if (row.some((x) => x.trim() !== '')) rows.push(row);
+    return rows;
+  }
+  const IMPORT_COLS = {
+    at: ['日時', 'drunkat', 'datetime', '日付と時刻'],
+    date: ['日付', 'date', '飲んだ日'],
+    time: ['時刻', 'time', '時間'],
+    kind: ['種類', 'お酒', 'kind', '酒'],
+    ml: ['1杯の量', '量', 'ml', 'volume', '容量'],
+    cups: ['杯数', 'cups', '杯'],
+    abv: ['度数', 'abv', 'アルコール度数', '%'],
+    place: ['場所', 'place', '店', 'お店'],
+    note: ['メモ', 'note', '備考'],
+  };
+  function importColumns(head) {
+    const h = head.map((x) => String(x).normalize('NFKC').toLowerCase().replace(/[\s_()（）]/g, ''));
+    const used = new Set();
+    const find = (keys) => {
+      for (const k of keys) {
+        const i = h.findIndex((x, j) => !used.has(j) && (x === k || x.startsWith(k)));
+        if (i >= 0) { used.add(i); return i; }
+      }
+      return -1;
+    };
+    // 「純アルコール(g)」は読まない（量と度数から計算し直す）
+    h.forEach((x, j) => { if (x.startsWith('純アルコール')) used.add(j); });
+    const c = {};
+    ['at', 'kind', 'ml', 'cups', 'abv', 'place', 'note', 'date', 'time'].forEach((k) => { c[k] = find(IMPORT_COLS[k]); });
+    return c;
+  }
+  function parseWhen(at, date, time) {
+    const s = String(at || '').normalize('NFKC').trim();
+    let m = s.match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?(?:[ T]+(\d{1,2}):(\d{2}))?/);
+    if (m) return new Date(+m[1], +m[2] - 1, +m[3], m[4] != null ? +m[4] : 20, m[5] != null ? +m[5] : 0);
+    const d = String(date || '').normalize('NFKC').trim().match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})/);
+    if (!d) return null;
+    m = String(time || '').normalize('NFKC').trim().match(/^(\d{1,2}):(\d{2})/);
+    return new Date(+d[1], +d[2] - 1, +d[3], m ? +m[1] : 20, m ? +m[2] : 0);
+  }
+  const numOf = (v) => { const n = Number(String(v == null ? '' : v).normalize('NFKC').replace(/[^0-9.\-]/g, '')); return String(v || '').trim() === '' || Number.isNaN(n) ? null : n; };
+  const dupKey = (iso, kind, ml, cups) => `${String(iso).slice(0, 16)}|${kind}|${Math.round(ml)}|${Number(cups)}`;
+  let importRows = [];
+  $('#csvImport').addEventListener('click', () => { $('#csvFile').value = ''; $('#csvFile').click(); });
+  $('#csvFile').addEventListener('change', async () => {
+    const f = $('#csvFile').files[0];
+    if (!f) return;
+    let text = '';
+    try {
+      const buf = await f.arrayBuffer();
+      text = new TextDecoder('utf-8', { fatal: true }).decode(buf);
+    } catch (_) {
+      // Excel で保存した CSV（Shift_JIS）
+      try { text = new TextDecoder('shift_jis').decode(await f.arrayBuffer()); } catch (e) { toast('ファイルを読めませんでした'); return; }
+    }
+    previewImport(text);
+  });
+  function previewImport(text) {
+    const table = parseCsv(text);
+    importRows = [];
+    const body = $('#importBody'), go = $('#importGo');
+    $('#importMsg').className = 'msg'; $('#importMsg').textContent = '';
+    showSheet('#importSheet');
+    const c = table.length ? importColumns(table[0]) : {};
+    if (!table.length || (c.at < 0 && c.date < 0)) {
+      body.innerHTML = '<p class="empty card">日時の列が見つかりません。1行目に「日時」か「日付」の見出しがある CSV を選んでください</p>';
+      go.hidden = true;
+      return;
+    }
+    const have = new Set(S.drinks.map((r) => dupKey(new Date(r.drunk_at).toISOString(), r.kind, r.volume_ml, r.cups)));
+    let dup = 0, bad = 0;
+    for (const r of table.slice(1)) {
+      const cell = (k) => (c[k] >= 0 ? r[c[k]] : '');
+      const d = parseWhen(cell('at'), cell('date'), cell('time'));
+      const kind = String(cell('kind') || '').trim().slice(0, 30) || 'その他';
+      const preset = KINDS.find((k) => k.name === kind) || KINDS.find((k) => k.name === 'その他');
+      const ml = numOf(cell('ml')) ?? preset.ml;
+      const abv = numOf(cell('abv')) ?? preset.abv;
+      const cups = numOf(cell('cups')) ?? 1;
+      if (!d || Number.isNaN(d.getTime()) || !(ml > 0 && ml <= 10000) || !(abv >= 0 && abv <= 100) || !(cups > 0 && cups <= 99)) { bad++; continue; }
+      const iso = d.toISOString();
+      const key = dupKey(iso, kind, ml, cups);
+      if (have.has(key)) { dup++; continue; }
+      have.add(key);
+      importRows.push({
+        drunk_at: iso, kind, volume_ml: Math.round(ml), abv: Math.round(abv * 10) / 10, cups: Math.round(cups * 2) / 2,
+        place: String(cell('place') || '').trim().slice(0, 60) || null, note: String(cell('note') || '').trim().slice(0, 200) || null,
+      });
+    }
+    importRows.sort((a, b) => (a.drunk_at < b.drunk_at ? -1 : 1));
+    const n = importRows.length;
+    const g = importRows.reduce((a, r) => a + alc(r), 0);
+    const day = (iso) => { const x = parseYmd(dayKeyOf(new Date(iso))); return `${x.getFullYear()}/${x.getMonth() + 1}/${x.getDate()}`; };
+    body.innerHTML = `<div class="card review import-sum"><dl>`
+      + `<div><dt>取り込む記録</dt><dd>${n.toLocaleString('ja-JP')}件</dd></div>`
+      + (n ? `<div><dt>期間</dt><dd>${day(importRows[0].drunk_at)} 〜 ${day(importRows[n - 1].drunk_at)}</dd></div>`
+        + `<div><dt>純アルコール</dt><dd>${fmtG(g)}</dd></div>` : '')
+      + (dup ? `<div><dt>もう入っている記録</dt><dd>${dup}件<small>取り込みません</small></dd></div>` : '')
+      + (bad ? `<div><dt>読めなかった行</dt><dd>${bad}件<small>日時か量が読めません</small></dd></div>` : '')
+      + '</dl></div>'
+      + (n ? `<h4 class="admin-h">はじめの${Math.min(5, n)}件</h4><div class="card admin-list">`
+        + importRows.slice(0, 5).map((r) => `<div class="imp-row"><b>${esc(r.kind)}　${fmtMl(r.volume_ml)}${r.cups !== 1 ? ' × ' + r.cups : ''}</b><small>${day(r.drunk_at)}${r.place ? '・' + esc(r.place) : ''}</small></div>`).join('')
+        + '</div>' : '');
+    go.hidden = !n;
+    go.disabled = false;
+    go.textContent = `${n.toLocaleString('ja-JP')}件を取り込む`;
+  }
+  $('#importGo').addEventListener('click', async () => {
+    const go = $('#importGo'), m = $('#importMsg');
+    if (!importRows.length) return;
+    go.disabled = true;
+    let done = 0;
+    const added = [];
+    try {
+      for (let i = 0; i < importRows.length; i += 500) {
+        const part = importRows.slice(i, i + 500).map((r) => ({ id: newId(), ...r, user_id: S.user.id }));
+        go.textContent = `取り込んでいます… ${done} / ${importRows.length}`;
+        const { data, error } = await sb.from('drinks').insert(part).select();
+        if (error) throw error;
+        done += part.length;
+        added.push(...data);
+      }
+      S.drinks = S.drinks.concat(added.map(norm)).sort(byTime);
+      importRows = [];
+      closeSheets(); renderAll();
+      toast(`${done.toLocaleString('ja-JP')}件を取り込みました`);
+    } catch (e) {
+      if (added.length) { S.drinks = S.drinks.concat(added.map(norm)).sort(byTime); importRows = importRows.slice(done); renderAll(); }
+      m.textContent = (done ? `${done}件まで取り込みました。` : '') + msg(e);
+      go.disabled = false;
+      go.textContent = `残り ${importRows.length.toLocaleString('ja-JP')}件を取り込む`;
+    }
   });
   $('#csvBody').addEventListener('click', () => {
     if (!S.body.length) { toast('記録がありません'); return; }

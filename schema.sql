@@ -988,3 +988,231 @@ end;
 $$;
 revoke all on function public.admin_setup_status() from public, anon;
 grant execute on function public.admin_setup_status() to authenticated;
+
+-- =========================================================
+-- 追加（14回目）：管理者の操作の記録
+-- だれが・いつ・何をしたかを残す（アプリからは管理者だけが読める。消すことはできない）
+-- ここから下も、何度実行してもエラーになりません
+-- =========================================================
+
+create table if not exists public.admin_log (
+  id           bigint generated always as identity primary key,
+  at           timestamptz not null default now(),
+  admin_id     uuid references auth.users(id) on delete set null,
+  admin_email  text,
+  action       text not null,
+  target       text,
+  detail       text
+);
+create index if not exists admin_log_at_idx on public.admin_log (at desc);
+alter table public.admin_log enable row level security;
+revoke all on public.admin_log from anon, authenticated;
+
+-- 記録を1行足す（ほかの関数の中からだけ使う）
+create or replace function public.admin_log_add(p_action text, p_target text, p_detail text default null)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  insert into public.admin_log (admin_id, admin_email, action, target, detail)
+  values (auth.uid(), (select u.email::text from auth.users u where u.id = auth.uid()), p_action, left(p_target, 200), left(p_detail, 500));
+end;
+$$;
+revoke all on function public.admin_log_add(text, text, text) from public, anon, authenticated;
+
+-- 操作の記録を読む（新しい順に200件）
+create or replace function public.admin_logs()
+returns table (at timestamptz, admin_email text, action text, target text, detail text)
+language plpgsql stable security definer set search_path = ''
+as $$
+#variable_conflict use_column
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  return query
+  select l.at, l.admin_email, l.action, l.target, l.detail
+    from public.admin_log l
+   order by l.at desc
+   limit 200;
+end;
+$$;
+revoke all on function public.admin_logs() from public, anon;
+grant execute on function public.admin_logs() to authenticated;
+
+-- これまでの管理者の操作に、記録を足す（中身は同じ）
+create or replace function public.admin_hide_tier(p_token uuid, p_reset_name boolean default false)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare v_name text;
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  select display_name into v_name from public.profiles where public_token = p_token;
+  update public.profiles
+     set tier_public = false,
+         display_name = case when p_reset_name then '名無しの酒呑み' else display_name end,
+         updated_at = now()
+   where public_token = p_token;
+  perform public.admin_log_add(case when p_reset_name then 'ティア表を非公開・名前を戻す' else 'ティア表を非公開' end, v_name);
+end;
+$$;
+revoke all on function public.admin_hide_tier(uuid, boolean) from public, anon;
+grant execute on function public.admin_hide_tier(uuid, boolean) to authenticated;
+
+create or replace function public.admin_reset_profile(p_token uuid, p_reset_name boolean, p_hide boolean)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare v_name text;
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  select display_name into v_name from public.profiles where public_token = p_token;
+  update public.profiles
+     set display_name = case when p_reset_name then '名無しの酒呑み' else display_name end,
+         tier_public  = case when p_hide then false else tier_public end,
+         win_public   = case when p_hide then false else win_public end,
+         updated_at   = now()
+   where public_token = p_token;
+  perform public.admin_log_add(case when p_hide then '名前を戻して非公開' else '名前を戻す' end, v_name);
+end;
+$$;
+revoke all on function public.admin_reset_profile(uuid, boolean, boolean) from public, anon;
+grant execute on function public.admin_reset_profile(uuid, boolean, boolean) to authenticated;
+
+create or replace function public.admin_delete_win_comment(p_id uuid)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare v_text text; v_name text;
+begin
+  if not public.is_admin() then raise exception 'not_admin'; end if;
+  select wc.comment, p.display_name into v_text, v_name
+    from public.win_comments wc left join public.profiles p on p.user_id = wc.user_id
+   where wc.id = p_id;
+  delete from public.win_comments where id = p_id;
+  if v_text is not null then perform public.admin_log_add('勝利のひとことを消す', v_name, v_text); end if;
+end;
+$$;
+revoke all on function public.admin_delete_win_comment(uuid) from public, anon;
+grant execute on function public.admin_delete_win_comment(uuid) to authenticated;
+
+create or replace function public.admin_post_announcement(p_title text, p_body text)
+returns uuid
+language plpgsql security definer set search_path = ''
+as $$
+declare v_id uuid;
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  insert into public.announcements (title, body, created_by) values (trim(p_title), trim(p_body), auth.uid()) returning id into v_id;
+  perform public.admin_log_add('お知らせを出す', trim(p_title));
+  return v_id;
+end;
+$$;
+revoke all on function public.admin_post_announcement(text, text) from public, anon;
+grant execute on function public.admin_post_announcement(text, text) to authenticated;
+
+create or replace function public.admin_delete_announcement(p_id uuid)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare v_title text;
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  select title into v_title from public.announcements where id = p_id;
+  delete from public.announcements where id = p_id;
+  if v_title is not null then perform public.admin_log_add('お知らせを消す', v_title); end if;
+end;
+$$;
+revoke all on function public.admin_delete_announcement(uuid) from public, anon;
+grant execute on function public.admin_delete_announcement(uuid) to authenticated;
+
+create or replace function public.admin_suspend_user(p_user uuid, p_reason text default null)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare v_email text;
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  if p_user = auth.uid() then raise exception 'target_self'; end if;
+  if exists (select 1 from public.admins a where a.user_id = p_user) then raise exception 'target_admin'; end if;
+  select u.email::text into v_email from auth.users u where u.id = p_user;
+  insert into public.suspended_users (user_id, reason, created_by)
+  values (p_user, nullif(left(trim(coalesce(p_reason, '')), 200), ''), auth.uid())
+  on conflict (user_id) do update set reason = excluded.reason, created_at = now(), created_by = excluded.created_by;
+  update public.profiles set tier_public = false, win_public = false, updated_at = now() where user_id = p_user;
+  begin
+    update auth.users set banned_until = now() + interval '100 years' where id = p_user;
+    delete from auth.sessions where user_id = p_user;
+  exception when others then null;
+  end;
+  perform public.admin_log_add('利用を止める', v_email, nullif(trim(coalesce(p_reason, '')), ''));
+end;
+$$;
+revoke all on function public.admin_suspend_user(uuid, text) from public, anon;
+grant execute on function public.admin_suspend_user(uuid, text) to authenticated;
+
+create or replace function public.admin_unsuspend_user(p_user uuid)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare v_email text;
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  select u.email::text into v_email from auth.users u where u.id = p_user;
+  delete from public.suspended_users where user_id = p_user;
+  begin
+    update auth.users set banned_until = null where id = p_user;
+  exception when others then null;
+  end;
+  perform public.admin_log_add('利用を戻す', v_email);
+end;
+$$;
+revoke all on function public.admin_unsuspend_user(uuid) from public, anon;
+grant execute on function public.admin_unsuspend_user(uuid) to authenticated;
+
+create or replace function public.admin_delete_user(p_user uuid)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare v_email text; v_n bigint;
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  if p_user = auth.uid() then raise exception 'target_self'; end if;
+  if exists (select 1 from public.admins a where a.user_id = p_user) then raise exception 'target_admin'; end if;
+  select u.email::text into v_email from auth.users u where u.id = p_user;
+  select count(*) into v_n from public.drinks d where d.user_id = p_user;
+  delete from auth.users where id = p_user;
+  perform public.admin_log_add('退会させる', v_email, '記録 ' || v_n || '件');
+end;
+$$;
+revoke all on function public.admin_delete_user(uuid) from public, anon;
+grant execute on function public.admin_delete_user(uuid) to authenticated;
+
+-- SQL の準備状況に 14回目を足す
+create or replace function public.admin_setup_status()
+returns table (part integer, label text, ok boolean)
+language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  return query
+  select v.part, v.label, v.ok from (values
+    (1,  '記録とお店',                 to_regclass('public.drinks') is not null and to_regclass('public.shops') is not null),
+    (2,  '評価の履歴・公開ティア表',   to_regclass('public.shop_reviews') is not null and to_regclass('public.profiles') is not null),
+    (3,  '管理者メニュー',             to_regprocedure('public.admin_stats()') is not null),
+    (4,  '健康・翌日の体調',           to_regclass('public.day_conditions') is not null),
+    (5,  'ヘルスケアに送った量',       to_regclass('public.health_sent') is not null),
+    (6,  '0.5杯',                      exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'drinks' and c.column_name = 'cups' and c.data_type = 'numeric')),
+    (7,  '体の記録・退会',             to_regclass('public.body_logs') is not null and to_regprocedure('public.delete_my_account()') is not null),
+    (8,  '行きたいお店・好み',         to_regclass('public.wish_shops') is not null and exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'shops' and c.column_name = 'score_fav')),
+    (9,  'みんなの今日・勝った人',     to_regprocedure('public.community_stats()') is not null),
+    (10, '勝利のひとこと',             to_regclass('public.win_comments') is not null),
+    (11, '管理者メニューの強化',       to_regclass('public.announcements') is not null),
+    (12, '登録者の一覧',               to_regprocedure('public.admin_users()') is not null),
+    (13, '利用を止める・退会させる',   to_regclass('public.suspended_users') is not null),
+    (14, '管理者の操作の記録',         to_regclass('public.admin_log') is not null)
+  ) as v(part, label, ok)
+  order by v.part;
+end;
+$$;
+revoke all on function public.admin_setup_status() from public, anon;
+grant execute on function public.admin_setup_status() to authenticated;
