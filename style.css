@@ -988,3 +988,17 @@ em.pending { font-style: normal; font-weight: 700; font-size: 11px; color: #fff;
 .ab-top b { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ab-track { display: block; height: 10px; margin-top: 5px; border-radius: 0 4px 4px 0; background: var(--hair); overflow: hidden; }
 .ab-track i { display: block; height: 100%; background: var(--amber); border-radius: 0 4px 4px 0; }
+
+/* 勝った人に ❤️ */
+.win-item .win-body { flex: 1; }
+.like-btn, .like-got { flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.like-btn, .like-got { min-width: 48px; min-height: 44px; justify-content: center; padding: 0 8px; }
+.like-btn { border: 0; border-radius: 999px; background: none; font: inherit; }
+.like-btn svg, .like-got svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.like-btn b, .like-got b { font-size: 14px; font-variant-numeric: tabular-nums; min-width: 1ch; }
+.like-btn.on, .like-got { color: #d8453a; }
+.like-btn.on svg, .like-got svg { fill: currentColor; }
+.like-btn.on svg { animation: like-pop .28s ease-out; }
+@keyframes like-pop { 0% { transform: scale(.7); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .like-btn.on svg { animation: none; } }
+.like-from { color: #c13d33 !important; font-weight: 700; margin-top: 2px; }

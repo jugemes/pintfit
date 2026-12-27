@@ -2283,7 +2283,7 @@
     } catch (_) { S.comm = false; S.wins = false; }
     renderComm();
     paintNewsDot();
-    if (first) toastNewWins();
+    if (first) { toastNewWins(); toastNewLikes(newWins().length ? 3200 : 0); }
   }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible' || !S.user) return;
@@ -2303,6 +2303,37 @@
     if (!Array.isArray(S.wins)) return;
     const top = S.wins.filter((w) => !w.is_me).map((w) => String(w.last_at)).sort().pop();
     if (top) { try { localStorage.setItem(winKey(), top); } catch (_) { /* なくてもよい */ } }
+    const seen = {};
+    S.wins.forEach((w) => { if (w.is_me && w.likes) seen[w.day] = Number(w.likes); });
+    try { localStorage.setItem(likeKey(), JSON.stringify(seen)); } catch (_) { /* なくてもよい */ }
+  }
+  // 自分の WIN に届いた ❤️ のうち、まだ見ていない数
+  const likeKey = () => `pintfit.likeSeen.${S.user ? S.user.id : ''}`;
+  function newLikes() {
+    if (!Array.isArray(S.wins)) return 0;
+    let seen = {};
+    try { seen = JSON.parse(localStorage.getItem(likeKey()) || '{}') || {}; } catch (_) { seen = {}; }
+    return S.wins.reduce((a, w) => a + (w.is_me && w.likes ? Math.max(0, Number(w.likes) - Number(seen[w.day] || 0)) : 0), 0);
+  }
+  let likeToasted = -1;
+  function toastNewLikes(delay) {
+    const n = newLikes();
+    if (!n || n === likeToasted) return;
+    likeToasted = n;
+    setTimeout(() => toast(`自分の WIN に ❤️ が ${n}件 届きました`), delay || 0);
+  }
+  const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.4-4.5-9.4-9.1C1.1 7.9 3.2 4.5 6.7 4.5c2.1 0 3.7 1.2 5.3 3.1 1.6-1.9 3.2-3.1 5.3-3.1 3.5 0 5.6 3.4 4.1 6.9-2 4.6-9.4 9.1-9.4 9.1z"/></svg>';
+  function likeHtml(w) {
+    if (w.win_key == null) return '';
+    const n = Number(w.likes || 0);
+    if (w.is_me) return n ? `<span class="like-got">${HEART}<b>${n}</b></span>` : '';
+    return `<button type="button" class="like-btn${w.liked ? ' on' : ''}" data-like="${esc(w.win_key)}" aria-pressed="${!!w.liked}" aria-label="いいね">${HEART}<b>${n || ''}</b></button>`;
+  }
+  function likersText(w) {
+    if (!w.is_me || !Number(w.likes)) return '';
+    const names = String(w.likers || '').split('、').filter(Boolean);
+    const rest = Number(w.likes) - names.length;
+    return `<small class="like-from">${names.length ? names.map((x) => esc(x) + 'さん').join('・') + (rest > 0 ? ` ほか${rest}人` : '') : `${Number(w.likes)}人`}から ❤️</small>`;
   }
   const whoOf = (w) => (w.is_me ? '自分' : w.who ? `${w.who}さん` : 'だれか');
   let winToasted = '';
@@ -2326,8 +2357,9 @@
       return `<div class="win-item${fresh ? ' fresh' : ''}"><span class="crown">WIN</span>`
         + `<span class="win-body"><b>${esc(whoOf(w))}</b><small>${m}/${d} の夜、自分との戦いに勝利</small>`
         + (w.comment ? `<q>${esc(w.comment)}</q>` : '')
+        + likersText(w)
         + (w.comment && S.isAdmin && !w.is_me ? `<button type="button" class="link-btn danger-link" data-cmt-del="${esc(w.comment_id)}">ひとことを消す</button>` : '')
-        + '</span></div>';
+        + `</span>${likeHtml(w)}</div>`;
     }).join('');
   }
   function renderComm() {
@@ -2365,6 +2397,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2026-12-27-3', title: '勝った人に ❤️', body: ['お知らせの「勝った人」で、♡ を押すと ❤️ を送れます。もう一度押すと取り消せます', '自分の WIN に ❤️ が届くと、お知らせに点がつきます。送った人のうち、名前を出している人の名前が出ます'] },
     { id: '2026-12-27-2', title: 'CSV の取り込み', body: ['設定の「データ」から、飲酒記録を CSV で取り込めます。書き出した CSV や、ほかのアプリの記録を移せます', 'もう入っている記録は、二重にならないよう飛ばします'] },
     { id: '2026-12-27', title: '電波がないときも記録', body: ['地下のお店など電波がないところで記録すると、この端末に置いておき、つながったら送ります', 'まだ送っていない記録には「未送信」と出ます。直したり消したりもできます', '電波がなくてもアプリを開けます。前に読んだ記録が出ます'] },
     { id: '2026-12-26-4', title: '場所の候補', body: ['記録の「場所」の下に、最近行った場所が並びます。押すとそのまま入ります', '文字を入れると、名前に含むお店にしぼれます'] },
@@ -2397,7 +2430,7 @@
     return ann.concat(fixed).sort((a, b) => b.t - a.t);
   }
   function paintNewsDot() {
-    const nu = newsUnread(), wu = newWins().length > 0;
+    const nu = newsUnread(), wu = newWins().length > 0 || newLikes() > 0;
     $('#winSegBtn').closest('.seg').hidden = S.wins === false && !S.isAdmin;
     $('#newsDot').hidden = !(nu || wu);
     $('#newsSegDot').hidden = !nu;
@@ -2419,10 +2452,28 @@
         + `<ul>${n.body.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></article>`;
     }).join('');
     // 新しい更新があって WIN に新しいものがなければ、更新から見せる
-    showNewsSeg((newsUnread() && !newWins().length) || (S.wins === false && !S.isAdmin) ? 'news' : 'win');
+    showNewsSeg((newsUnread() && !newWins().length && !newLikes()) || (S.wins === false && !S.isAdmin) ? 'news' : 'win');
     showSheet('#newsSheet');
   });
   $$('[data-news]').forEach((b) => b.addEventListener('click', () => showNewsSeg(b.dataset.news)));
+  $('#winList').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('[data-like]');
+    if (!b || b.disabled) return;
+    const w = S.wins.find((x) => x.win_key === b.dataset.like);
+    if (!w) return;
+    const on = !w.liked;
+    const before = { liked: w.liked, likes: w.likes };
+    w.liked = on; w.likes = Math.max(0, Number(w.likes || 0) + (on ? 1 : -1));
+    renderWinList();
+    if (on) track('like');
+    const { data, error } = await sb.rpc('like_win', { p_key: w.win_key, p_on: on });
+    if (error) {
+      Object.assign(w, before); renderWinList();
+      toast(/win_not_found/.test(String(error.message)) ? 'この WIN には、もう押せません' : msg(error));
+      return;
+    }
+    if (typeof data === 'number') { w.likes = data; renderWinList(); }
+  });
   // 管理者：ふさわしくないひとことを消す
   $('#winList').addEventListener('click', async (ev) => {
     const b = ev.target.closest('[data-cmt-del]');
@@ -2605,7 +2656,7 @@
   });
   // ---------- 分析 ----------
   const FEATURE_NAMES = {
-    record: '記録する', edit: '記録を直す', plus1: '＋1', shop: 'お店を評価', wish: '行きたいお店', win_comment: '勝利のひとこと',
+    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', shop: 'お店を評価', wish: '行きたいお店', win_comment: '勝利のひとこと',
     body: '体の記録', review_img: 'ふりかえりの画像', csv_export: 'CSV 書き出し', csv_import: 'CSV 取り込み', news: 'お知らせを見る',
     settings: '設定を開く', fav_kinds: 'よく飲むお酒', theme: '見た目を変える',
   };

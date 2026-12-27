@@ -1354,10 +1354,105 @@ begin
     (12, '登録者の一覧',               to_regprocedure('public.admin_users()') is not null),
     (13, '利用を止める・退会させる',   to_regclass('public.suspended_users') is not null),
     (14, '管理者の操作の記録',         to_regclass('public.admin_log') is not null),
-    (15, '分析',                       to_regclass('public.app_events') is not null)
+    (15, '分析',                       to_regclass('public.app_events') is not null),
+    (16, '勝った人に いいね',          to_regclass('public.win_likes') is not null)
   ) as v(part, label, ok)
   order by v.part;
 end;
 $$;
 revoke all on function public.admin_setup_status() from public, anon;
 grant execute on function public.admin_setup_status() to authenticated;
+
+-- =========================================================
+-- 追加（16回目）：勝った人に いいね（❤️）
+-- だれの WIN かは、名前を出している人以外には分からないまま押せる
+-- ここから下も、何度実行してもエラーになりません
+-- =========================================================
+
+create table if not exists public.win_likes (
+  win_user    uuid not null references auth.users(id) on delete cascade,
+  day         date not null,
+  liker       uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  created_at  timestamptz not null default now(),
+  primary key (win_user, day, liker)
+);
+create index if not exists win_likes_liker_idx on public.win_likes (liker);
+alter table public.win_likes enable row level security;
+revoke all on public.win_likes from anon, authenticated;
+
+-- 勝った人の一覧に、いいねの数・自分が押したか・押した人（名前を出している人だけ）を足す
+-- win_key は WIN ごとの合言葉。だれの WIN かは分からない
+drop function if exists public.recent_wins();
+create function public.recent_wins()
+returns table (day date, who text, is_me boolean, last_at timestamptz, comment text, comment_id uuid,
+               win_key text, likes integer, liked boolean, likers text)
+language plpgsql stable security definer set search_path = ''
+as $$
+#variable_conflict use_column
+begin
+  if auth.uid() is null or not public.mfa_ok() then raise exception 'not_allowed'; end if;
+  return query
+  select x.day,
+         case when x.user_id = auth.uid() or coalesce(p.win_public, false) then nullif(trim(p.display_name), '') end,
+         x.user_id = auth.uid(),
+         x.last_at,
+         wc.comment,
+         wc.id,
+         md5(x.user_id::text || ':' || x.day::text),
+         (select count(*)::integer from public.win_likes l where l.win_user = x.user_id and l.day = x.day),
+         exists (select 1 from public.win_likes l where l.win_user = x.user_id and l.day = x.day and l.liker = auth.uid()),
+         (select string_agg(n, '、') from (
+            select nullif(trim(lp.display_name), '') as n
+              from public.win_likes l join public.profiles lp on lp.user_id = l.liker
+             where l.win_user = x.user_id and l.day = x.day and coalesce(lp.win_public, false) and nullif(trim(lp.display_name), '') is not null
+             order by l.created_at desc limit 3) q)
+    from (
+      select dr.user_id,
+             ((dr.drunk_at at time zone 'Asia/Tokyo') - interval '5 hours')::date as day,
+             sum(dr.volume_ml * dr.cups * dr.abv / 100.0 * 0.8) as g,
+             max(dr.drunk_at) as last_at
+        from public.drinks dr
+       where dr.drunk_at >= now() - interval '8 days'
+       group by 1, 2
+    ) x
+    left join public.profiles p on p.user_id = x.user_id
+    left join public.win_comments wc on wc.user_id = x.user_id and wc.day = x.day
+   where x.g >= 119.999
+   order by x.last_at desc
+   limit 50;
+end;
+$$;
+revoke all on function public.recent_wins() from public, anon;
+grant execute on function public.recent_wins() to authenticated;
+
+-- いいねを押す・取り消す（自分の WIN には押せない）。押したあとの数を返す
+create or replace function public.like_win(p_key text, p_on boolean default true)
+returns integer
+language plpgsql security definer set search_path = ''
+as $$
+declare v_user uuid; v_day date; v_n integer;
+begin
+  if auth.uid() is null or not public.mfa_ok() then raise exception 'not_allowed'; end if;
+  select x.user_id, x.day into v_user, v_day
+    from (
+      select dr.user_id, ((dr.drunk_at at time zone 'Asia/Tokyo') - interval '5 hours')::date as day,
+             sum(dr.volume_ml * dr.cups * dr.abv / 100.0 * 0.8) as g
+        from public.drinks dr
+       where dr.drunk_at >= now() - interval '8 days'
+       group by 1, 2
+    ) x
+   where x.g >= 119.999 and md5(x.user_id::text || ':' || x.day::text) = p_key
+   limit 1;
+  if v_user is null then raise exception 'win_not_found'; end if;
+  if v_user = auth.uid() then raise exception 'own_win'; end if;
+  if p_on then
+    insert into public.win_likes (win_user, day, liker) values (v_user, v_day, auth.uid()) on conflict do nothing;
+  else
+    delete from public.win_likes where win_user = v_user and day = v_day and liker = auth.uid();
+  end if;
+  select count(*)::integer into v_n from public.win_likes where win_user = v_user and day = v_day;
+  return v_n;
+end;
+$$;
+revoke all on function public.like_win(text, boolean) from public, anon;
+grant execute on function public.like_win(text, boolean) to authenticated;
