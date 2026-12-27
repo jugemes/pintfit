@@ -1187,7 +1187,7 @@ $$;
 revoke all on function public.admin_delete_user(uuid) from public, anon;
 grant execute on function public.admin_delete_user(uuid) to authenticated;
 
--- SQL の準備状況に 14回目を足す
+-- SQL の準備状況に 14回目を足す（15・16回目もここで数える）
 create or replace function public.admin_setup_status()
 returns table (part integer, label text, ok boolean)
 language plpgsql stable security definer set search_path = ''
@@ -1209,7 +1209,9 @@ begin
     (11, '管理者メニューの強化',       to_regclass('public.announcements') is not null),
     (12, '登録者の一覧',               to_regprocedure('public.admin_users()') is not null),
     (13, '利用を止める・退会させる',   to_regclass('public.suspended_users') is not null),
-    (14, '管理者の操作の記録',         to_regclass('public.admin_log') is not null)
+    (14, '管理者の操作の記録',         to_regclass('public.admin_log') is not null),
+    (15, '分析',                       to_regclass('public.app_events') is not null),
+    (16, '勝った人に いいね',          to_regclass('public.win_likes') is not null)
   ) as v(part, label, ok)
   order by v.part;
 end;
