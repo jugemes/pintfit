@@ -388,10 +388,41 @@
     S.favKinds = Array.isArray(user.user_metadata && user.user_metadata.fav_kinds) ? user.user_metadata.fav_kinds : [];
     showView('#mainView');
     if (prev !== user.id) {
+      evOff = false;
       renderAll();
       loadData();
+      track('open');
     }
   }
+
+  // ---------- 使われ方の記録（管理者の分析用。管理者に見えるのは人数と割合だけ） ----------
+  const evQueue = [];
+  let evOff = false, evTimer = 0, hiddenAt = 0;
+  const DEVICE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? 'ios'
+    : /Android/.test(navigator.userAgent) ? 'android' : 'pc';
+  function track(name, detail) {
+    if (!S.user || evOff) return;
+    evQueue.push({
+      user_id: S.user.id, name, detail: detail == null ? null : String(detail).slice(0, 60),
+      device: DEVICE, standalone: isStandalone(), at: new Date().toISOString(),
+    });
+    if (evQueue.length > 100) evQueue.splice(0, evQueue.length - 100);
+    clearTimeout(evTimer);
+    evTimer = setTimeout(flushEvents, 4000);
+  }
+  async function flushEvents() {
+    if (!evQueue.length || !S.user || evOff) return;
+    const batch = evQueue.splice(0, evQueue.length);
+    try {
+      const { error } = await sb.from('app_events').insert(batch);
+      // SQL を実行する前は何もしない。電波がないときは、あとでまとめて送る
+      if (error) { if (isMissing(error)) evOff = true; else if (isNetErr(error)) evQueue.unshift(...batch.slice(-50)); }
+    } catch (_) { /* 分析用なので、送れなくてもかまわない */ }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); flushEvents(); }
+    else if (hiddenAt && Date.now() - hiddenAt > 30 * 60e3 && S.user) track('open', 'resume');
+  });
 
   // 管理者に利用を止められた人は、ログアウトしてログイン画面に戻す
   async function isSuspended() {
@@ -645,6 +676,7 @@
   // ---------- タブ ----------
   $$('.tab-btn').forEach((b) => b.addEventListener('click', () => {
     S.tab = b.dataset.tab;
+    track('tab', S.tab);
     $$('.tab-btn').forEach((x) => x.classList.toggle('on', x === b));
     $$('.tab').forEach((t) => { t.hidden = t.id !== 'tab-' + S.tab; });
     $('#fab').textContent = S.tab === 'shops' ? '＋ お店' : '＋ 飲んだ';
@@ -803,6 +835,7 @@
     }
     S.drinks = S.drinks.filter((x) => x.id !== up.id).concat([up]).sort(byTime);
     renderAll();
+    track('plus1');
     toast(`${up.kind} ${fmtMl(up.volume_ml)} × ${up.cups}`);
   }
 
@@ -1144,6 +1177,7 @@
       renderAll();
       const g = newRows.reduce((a, r) => a + alc(r), 0);
       const cups = newRows.reduce((a, r) => a + r.cups, 0);
+      track(S.editDrink ? 'edit' : 'record', offline ? 'offline' : null);
       if (offline && !S.editDrink) toast('電波がないので、この端末に置きました。つながったら送ります');
       else toast(!S.editDrink ? `記録しました　${cups}杯・${fmtG(g)}`
         : newRows.length > 1 ? `${newRows.slice(1).map((r) => r.kind).join('・')}を追加しました` : '保存しました');
@@ -1765,6 +1799,7 @@
     const b = ev.target.closest('[data-review-img]');
     if (!b) return;
     const [y, m] = b.dataset.reviewImg.split('-').map(Number);
+    track('review_img');
     reviewImage(y, m);
   });
   // 月が変わったら、カレンダーの上で先月のふりかえりを知らせる（見たら、または × で消える）
@@ -2124,6 +2159,7 @@
       closeSheets(); renderAll();
       const left = pendingShops().length;
       if (left && S.tab === 'shops') window.scrollTo(0, 0); // 評価待ちはお店タブのいちばん上
+      track('shop');
       toast(`${row.name} は ${tierOf(shopAvg(row))}ランク` + (left ? `　評価待ちあと${left}軒` : ''));
     } catch (e) {
       m.textContent = msg(e);
@@ -2165,6 +2201,7 @@
         .select().single();
       if (error) throw error;
       S.winCmts.set(winDay, data);
+      track('win_comment');
       S.commAt = 0; loadCommunity(false);
       closeSheets(); renderAll(); toast('保存しました');
     } catch (e) {
@@ -2213,6 +2250,7 @@
       if (res.error) throw res.error;
       S.wishes = S.wishes.filter((x) => x.id !== res.data.id).concat(res.data);
       closeSheets(); renderAll();
+      if (!w) track('wish');
       toast(w ? '直しました' : `${name} を入れました`);
     } catch (e) {
       m.textContent = msg(e);
@@ -2374,6 +2412,7 @@
     paintNewsDot();
   }
   $('#newsBtn').addEventListener('click', () => {
+    track('news');
     $('#newsList').innerHTML = newsItems().map((n) => {
       const d = new Date(n.t);
       return `<article class="news-item"><small>${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}</small><h4>${esc(n.title)}</h4>`
@@ -2498,6 +2537,7 @@
     const n = b.dataset.favKind;
     const favs = favKinds();
     S.favKinds = favs.includes(n) ? favs.filter((x) => x !== n) : favs.concat(n);
+    track('fav_kinds');
     renderFavKinds();
     clearTimeout(favSaveTimer);
     favSaveTimer = setTimeout(async () => {
@@ -2506,6 +2546,7 @@
     }, 700);
   });
   function openSettings() {
+    track('settings');
     renderFavKinds();
     $('#setEmail').textContent = S.user && S.user.email ? `ログイン中：${S.user.email}` : '';
     $('#pubName').value = S.profile ? S.profile.display_name : '';
@@ -2533,6 +2574,7 @@
   $$('[data-admin-tab]').forEach((b) => b.addEventListener('click', () => {
     $$('[data-admin-tab]').forEach((x) => x.classList.toggle('on', x === b));
     $$('[data-admin-pane]').forEach((x) => { x.hidden = x.dataset.adminPane !== b.dataset.adminTab; });
+    if (b.dataset.adminTab === 'ana') loadAnalytics();
   }));
   // 管理者メニュー：1つの欄の読み込みに失敗しても、ほかの欄は出す
   const adminFail = (e) => {
@@ -2544,13 +2586,105 @@
     if (error) throw (/Could not find the function/i.test(String(error.message)) ? new Error('Supabase で11回目の SQL を実行すると見られます') : error);
     return data || [];
   }
-  function miniChart(rows, key, label) {
+  function miniChart(rows, key, label, opts) {
+    const o = opts || {};
     const max = Math.max(1, ...rows.map((r) => Number(r[key])));
-    const total = rows.reduce((a, r) => a + Number(r[key]), 0);
-    return `<div class="mini"><div class="mini-head"><span>${label}</span><b>${total.toLocaleString('ja-JP')}</b></div><div class="mini-bars">`
-      + rows.map((r) => `<i style="height:${Number(r[key]) ? Math.max(4, Math.round((Number(r[key]) / max) * 100)) : 0}%" title="${esc(String(r.day))} ${Number(r[key])}"></i>`).join('')
-      + `</div></div>`;
+    const total = o.head != null ? o.head : rows.reduce((a, r) => a + Number(r[key]), 0).toLocaleString('ja-JP');
+    const name = o.name || ((r) => { const [, m, d] = String(r.day).split('-').map(Number); return `${m}/${d}`; });
+    return `<div class="mini"><div class="mini-head"><span>${label}<small class="mini-pick"></small></span><b>${total}</b></div><div class="mini-bars">`
+      + rows.map((r) => `<span class="col" data-pick="${esc(name(r))}　${Number(r[key]).toLocaleString('ja-JP')}${o.unit || ''}"><i style="height:${Number(r[key]) ? Math.max(4, Math.round((Number(r[key]) / max) * 100)) : 0}%"></i></span>`).join('')
+      + `</div>${o.axis || ''}</div>`;
   }
+  $('#adminSheet').addEventListener('click', (ev) => {
+    const c = ev.target.closest('.mini-bars .col');
+    if (!c) return;
+    const mini = c.closest('.mini');
+    mini.querySelectorAll('.col.on').forEach((x) => x.classList.remove('on'));
+    c.classList.add('on');
+    mini.querySelector('.mini-pick').textContent = c.dataset.pick;
+  });
+  // ---------- 分析 ----------
+  const FEATURE_NAMES = {
+    record: '記録する', edit: '記録を直す', plus1: '＋1', shop: 'お店を評価', wish: '行きたいお店', win_comment: '勝利のひとこと',
+    body: '体の記録', review_img: 'ふりかえりの画像', csv_export: 'CSV 書き出し', csv_import: 'CSV 取り込み', news: 'お知らせを見る',
+    settings: '設定を開く', fav_kinds: 'よく飲むお酒', theme: '見た目を変える',
+  };
+  const TAB_NAMES = { cal: 'カレンダー', health: '健康', stats: '集計', shops: 'お店' };
+  const DEVICE_NAMES = { ios: 'iPhone・iPad', android: 'Android', pc: 'パソコン' };
+  let anaDays = 30;
+  const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '—');
+  async function loadAnalytics() {
+    const box = $('#anaBody');
+    box.innerHTML = '<p class="hint">読み込んでいます…</p>';
+    let a;
+    try {
+      const { data, error } = await sb.rpc('admin_analytics', { p_days: anaDays });
+      if (error) throw (/Could not find the function/i.test(String(error.message)) ? new Error('Supabase で15回目の SQL を実行すると見られます') : error);
+      a = data || {};
+    } catch (e) {
+      const m = String((e && e.message) || '');
+      box.innerHTML = `<p class="hint">${esc(/15回目/.test(m) ? m : /not_admin/.test(m) ? '管理者として確認できませんでした' : msg(e))}</p>`;
+      return;
+    }
+    const n = (v) => Number(v || 0).toLocaleString('ja-JP');
+    const since = a.tracked_since ? new Date(a.tracked_since) : null;
+    const fresh = !since || Date.now() - since.getTime() < anaDays * 864e5;
+    const daily = a.daily || [];
+    const f = (i) => { if (!daily[i]) return ''; const [, m, d] = String(daily[i].day).split('-').map(Number); return `${m}/${d}`; };
+    // 棒の右の数字は、行ごとに決める
+    const barList = (list) => (list.length
+      ? `<div class="card ana-bars">${list.map((r) => { const max = Math.max(1, ...list.map((x) => x.v));
+        return `<div class="ab-row"><div class="ab-top"><span>${esc(r.label)}</span><b>${r.text}</b></div><span class="ab-track"><i style="width:${r.v ? Math.max(1.5, (r.v / max) * 100) : 0}%"></i></span></div>`; }).join('')}</div>`
+      : '<p class="empty card">まだありません</p>');
+    const fu = a.funnel || {};
+    const st = a.standalone || {};
+    const devTotal = (a.devices || []).reduce((s, d) => s + Number(d.users), 0);
+    const homeTotal = Number(st.home || 0) + Number(st.browser || 0);
+    const cohortCell = (v) => { const [x, y] = String(v || '0/0').split('/').map(Number); return y ? `${Math.round((x / y) * 100)}%<small>${x}/${y}</small>` : '—'; };
+    box.innerHTML = (fresh && since ? `<p class="hint">使われ方は ${since.getMonth() + 1}/${since.getDate()} から記録しています。それより前は記録の日付だけで数えます</p>` : '')
+      + (!since ? '<p class="hint">使われ方はまだ記録されていません。アプリが開かれると増えていきます</p>' : '')
+      + '<div class="stats-grid">'
+      + `<div class="card stat"><span>今日使った人</span><b>${n(a.dau)}人</b><small>開いたか記録した人</small></div>`
+      + `<div class="card stat"><span>この7日</span><b>${n(a.wau)}人</b><small>30日では ${n(a.mau)}人</small></div>`
+      + `<div class="card stat"><span>1日あたり</span><b>${Number(a.avg_dau || 0).toLocaleString('ja-JP')}人</b><small>この${a.days}日の平均</small></div>`
+      + `<div class="card stat"><span>定着率</span><b>${pct(Number(a.avg_dau || 0), Number(a.mau || 0))}</b><small>1日あたり ÷ 30日の人数</small></div>`
+      + '</div>'
+      + `<h4 class="admin-h">使った人（日ごと）</h4><div class="card admin-daily">`
+      + miniChart(daily, 'users', 'タップで数', { head: `${n(a.period_users)}人`, unit: '人', axis: `<div class="mini-axis"><span>${f(0)}</span><span>${f(daily.length - 1)}</span></div>` })
+      + '</div>'
+      + `<h4 class="admin-h">開いた時間帯</h4><div class="card admin-daily">`
+      + miniChart((a.hours || []).map((v, h) => ({ h, v })), 'v', 'タップで数', { head: `${n((a.hours || []).reduce((s, v) => s + Number(v), 0))}回`, unit: '回', name: (r) => `${r.h}時台`,
+        axis: '<div class="mini-axis"><span>0時</span><span>6時</span><span>12時</span><span>18時</span><span>23時</span></div>' })
+      + '</div>'
+      + `<h4 class="admin-h">はじめの一歩</h4><p class="hint">この${a.days}日に登録した人のうち</p>`
+      + barList([
+        { label: '登録した', v: Number(fu.signed_up || 0), text: `${n(fu.signed_up)}人` },
+        { label: '1件以上記録', v: Number(fu.recorded || 0), text: `${n(fu.recorded)}人・${pct(fu.recorded, fu.signed_up)}` },
+        { label: '3日以上記録', v: Number(fu.three_days || 0), text: `${n(fu.three_days)}人・${pct(fu.three_days, fu.signed_up)}` },
+        { label: 'お店を評価', v: Number(fu.rated || 0), text: `${n(fu.rated)}人・${pct(fu.rated, fu.signed_up)}` },
+      ])
+      + `<h4 class="admin-h">続けて使っている人</h4><p class="hint">登録した週ごとに、その後の週にも使った人の割合</p>`
+      + ((a.cohorts || []).length ? `<div class="card cohort"><table><thead><tr><th>登録した週</th><th>人数</th><th>1週後</th><th>2週後</th><th>4週後</th></tr></thead><tbody>`
+        + a.cohorts.map((c) => { const d = parseYmd(String(c.week)); return `<tr><th>${d.getMonth() + 1}/${d.getDate()}〜</th><td>${n(c.users)}</td><td>${cohortCell(c.w1)}</td><td>${cohortCell(c.w2)}</td><td>${cohortCell(c.w4)}</td></tr>`; }).join('')
+        + '</tbody></table></div>' : '<p class="empty card">まだありません</p>')
+      + `<h4 class="admin-h">よく使われている機能</h4>`
+      + barList((a.features || []).map((x) => ({ label: FEATURE_NAMES[x.name] || x.name, v: Number(x.users), text: `${n(x.users)}人・${n(x.count)}回` })))
+      + `<h4 class="admin-h">よく開かれているタブ</h4>`
+      + barList((a.tabs || []).map((x) => ({ label: TAB_NAMES[x.name] || x.name, v: Number(x.count), text: `${n(x.count)}回・${n(x.users)}人` })))
+      + `<h4 class="admin-h">使っている端末</h4><p class="hint">この${a.days}日に開いた人の、いちばん新しい端末</p>`
+      + barList((a.devices || []).map((x) => ({ label: DEVICE_NAMES[x.name] || x.name, v: Number(x.users), text: `${n(x.users)}人・${pct(x.users, devTotal)}` })))
+      + barList(homeTotal ? [
+        { label: 'ホーム画面から', v: Number(st.home || 0), text: `${n(st.home)}人・${pct(st.home, homeTotal)}` },
+        { label: 'ブラウザから', v: Number(st.browser || 0), text: `${n(st.browser)}人・${pct(st.browser, homeTotal)}` },
+      ] : []);
+  }
+  $('#anaRange').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-ana-days]');
+    if (!b) return;
+    anaDays = Number(b.dataset.anaDays);
+    $$('[data-ana-days]').forEach((x) => x.classList.toggle('on', x === b));
+    loadAnalytics();
+  });
   async function loadAdminExtras() {
     adminUserRows = []; $('#adminUserCount').textContent = '';
     loadAdminUsers();
@@ -2561,7 +2695,7 @@
       adminRpc('admin_daily', { p_days: 30 }).then((rows) => {
         if (!rows.length) { daily.innerHTML = '<p class="hint">まだありません</p>'; return; }
         const f = (k) => { const [, m, d] = String(rows[k].day).split('-').map(Number); return `${m}/${d}`; };
-        daily.innerHTML = miniChart(rows, 'active_users', '記録した人（日ごと・のべ）') + miniChart(rows, 'drinks', '記録の件数') + miniChart(rows, 'new_users', '新しく登録した人')
+        daily.innerHTML = miniChart(rows, 'active_users', '記録した人（日ごと・のべ）', { unit: '人' }) + miniChart(rows, 'drinks', '記録の件数', { unit: '件' }) + miniChart(rows, 'new_users', '新しく登録した人', { unit: '人' })
           + `<div class="mini-axis"><span>${f(0)}</span><span>${f(rows.length - 1)}</span></div>`;
       }).catch((e) => { daily.innerHTML = adminFail(e); }),
       adminRpc('admin_top_shops').then((rows) => {
@@ -3023,6 +3157,7 @@
         .select().single();
       if (error) throw error;
       S.body = S.body.filter((x) => x.day !== day).concat(data).sort((x, y) => x.day.localeCompare(y.day));
+      track('body');
       closeSheets();
       renderAll();
       toast('保存しました');
@@ -3074,6 +3209,7 @@
     const b = ev.target.closest('[data-theme-set]');
     if (!b) return;
     const t = b.dataset.themeSet;
+    track('theme', t);
     try { localStorage.setItem(THEME_KEY, t); } catch (_) { /* なくてもよい */ }
     applyTheme(t);
     if (S.user) {
@@ -3107,6 +3243,7 @@
       rows.push([r._day, `${ymd(d)} ${hm(d)}`, r.kind, r.volume_ml, r.cups, r.abv, Math.round(alc(r) * 10) / 10, r.place || '', r.note || '']);
     });
     downloadCsv(`pintfit-drinks-${stamp()}.csv`, rows);
+    track('csv_export');
   });
   // ---------- CSV の取り込み ----------
   // Pintfit で書き出した CSV のほか、見出しに「日時・種類・量・杯数・度数・場所・メモ」があれば読める
@@ -3252,6 +3389,7 @@
       S.drinks = S.drinks.concat(added.map(norm)).sort(byTime);
       importRows = [];
       closeSheets(); renderAll();
+      track('csv_import', done);
       toast(`${done.toLocaleString('ja-JP')}件を取り込みました`);
     } catch (e) {
       if (added.length) { S.drinks = S.drinks.concat(added.map(norm)).sort(byTime); importRows = importRows.slice(done); renderAll(); }

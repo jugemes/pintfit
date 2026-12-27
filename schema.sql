@@ -1216,3 +1216,148 @@ end;
 $$;
 revoke all on function public.admin_setup_status() from public, anon;
 grant execute on function public.admin_setup_status() to authenticated;
+
+-- =========================================================
+-- 追加（15回目）：管理者メニューの分析
+-- アプリの使われ方（開いた・どのタブ・どの機能）を残し、管理者には人数と割合だけを見せる
+-- 本人も管理者も、1件ずつの中身は読めない
+-- ここから下も、何度実行してもエラーになりません
+-- =========================================================
+
+create table if not exists public.app_events (
+  id          bigint generated always as identity primary key,
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  at          timestamptz not null default now(),
+  name        text not null check (char_length(name) between 1 and 40),
+  detail      text check (char_length(detail) <= 60),
+  device      text check (char_length(device) <= 20),
+  standalone  boolean
+);
+create index if not exists app_events_at_idx on public.app_events (at);
+create index if not exists app_events_user_at_idx on public.app_events (user_id, at);
+alter table public.app_events enable row level security;
+drop policy if exists "app_events_insert_own" on public.app_events;
+drop policy if exists "app_events_mfa" on public.app_events;
+create policy "app_events_insert_own" on public.app_events for insert to authenticated with check ((select auth.uid()) = user_id);
+create policy "app_events_mfa" on public.app_events as restrictive for all to authenticated using (public.mfa_ok()) with check (public.mfa_ok());
+revoke all on public.app_events from anon, authenticated;
+grant insert on public.app_events to authenticated;
+
+-- 分析（期間は 7〜90日、日本時間）
+create or replace function public.admin_analytics(p_days integer default 30)
+returns json
+language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_days integer := least(greatest(coalesce(p_days, 30), 7), 90);
+  v_today date := (now() at time zone 'Asia/Tokyo')::date;
+  v_from date;
+  v_out json;
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  v_from := v_today - (v_days - 1);
+  with
+  ev as (
+    select e.user_id, e.name, e.detail, e.device, e.standalone, e.at,
+           (e.at at time zone 'Asia/Tokyo')::date as d
+      from public.app_events e
+     where e.at >= (v_from::timestamp at time zone 'Asia/Tokyo')
+  ),
+  -- 使った日：アプリを開いた日か、記録した日
+  act as (
+    select user_id, d from ev
+    union
+    select dr.user_id, (dr.created_at at time zone 'Asia/Tokyo')::date
+      from public.drinks dr
+     where dr.created_at >= ((v_today - 89)::timestamp at time zone 'Asia/Tokyo')
+  ),
+  daily as (
+    select s.d::date as d,
+           (select count(distinct a.user_id) from act a where a.d = s.d::date) as users,
+           (select count(*) from ev where ev.d = s.d::date and ev.name = 'open') as opens
+      from generate_series(v_from, v_today, interval '1 day') s(d)
+  ),
+  last_dev as (
+    select distinct on (user_id) user_id, device, standalone
+      from ev where device is not null
+     order by user_id, at desc
+  ),
+  cohort as (
+    select date_trunc('week', (u.created_at at time zone 'Asia/Tokyo'))::date as wk, u.id
+      from auth.users u
+     where u.created_at >= ((v_today - 7 * 9)::timestamp at time zone 'Asia/Tokyo')
+  ),
+  signup as (
+    select u.id from auth.users u where u.created_at >= (v_from::timestamp at time zone 'Asia/Tokyo')
+  )
+  select json_build_object(
+    'days', v_days,
+    'tracked_since', (select min(e.at) from public.app_events e),
+    'dau', (select count(distinct user_id) from act where d = v_today),
+    'wau', (select count(distinct user_id) from act where d > v_today - 7),
+    'mau', (select count(distinct user_id) from act where d > v_today - 30),
+    'period_users', (select count(distinct user_id) from act where d >= v_from),
+    'avg_dau', (select round(avg(users), 1) from daily),
+    'daily', (select json_agg(json_build_object('day', d, 'users', users, 'opens', opens) order by d) from daily),
+    'hours', (select json_agg(n order by h) from (
+               select h, (select count(*) from ev where ev.name = 'open' and extract(hour from ev.at at time zone 'Asia/Tokyo') = h) as n
+                 from generate_series(0, 23) h) x),
+    'features', (select coalesce(json_agg(json_build_object('name', name, 'users', users, 'count', cnt) order by users desc, cnt desc), '[]'::json) from (
+               select name, count(distinct user_id) as users, count(*) as cnt from ev where name not in ('open', 'tab') group by name) x),
+    'tabs', (select coalesce(json_agg(json_build_object('name', detail, 'users', users, 'count', cnt) order by cnt desc), '[]'::json) from (
+               select detail, count(distinct user_id) as users, count(*) as cnt from ev where name = 'tab' and detail is not null group by detail) x),
+    'devices', (select coalesce(json_agg(json_build_object('name', device, 'users', n) order by n desc), '[]'::json) from (
+               select device, count(*) as n from last_dev group by device) x),
+    'standalone', (select json_build_object('home', count(*) filter (where standalone), 'browser', count(*) filter (where not standalone)) from last_dev),
+    'funnel', json_build_object(
+       'signed_up', (select count(*) from signup),
+       'recorded', (select count(*) from signup s where exists (select 1 from public.drinks d where d.user_id = s.id)),
+       'three_days', (select count(*) from signup s where (select count(distinct (d.drunk_at at time zone 'Asia/Tokyo')::date) from public.drinks d where d.user_id = s.id) >= 3),
+       'rated', (select count(*) from signup s where exists (select 1 from public.shops sh where sh.user_id = s.id))
+    ),
+    'cohorts', (select coalesce(json_agg(json_build_object('week', wk, 'users', users, 'w1', w1, 'w2', w2, 'w4', w4) order by wk desc), '[]'::json) from (
+               select c.wk, count(*) as users,
+                      count(*) filter (where c.wk + 7 <= v_today and exists (select 1 from act a where a.user_id = c.id and a.d between c.wk + 7 and c.wk + 13))
+                        || '/' || count(*) filter (where c.wk + 7 <= v_today) as w1,
+                      count(*) filter (where c.wk + 14 <= v_today and exists (select 1 from act a where a.user_id = c.id and a.d between c.wk + 14 and c.wk + 20))
+                        || '/' || count(*) filter (where c.wk + 14 <= v_today) as w2,
+                      count(*) filter (where c.wk + 28 <= v_today and exists (select 1 from act a where a.user_id = c.id and a.d between c.wk + 28 and c.wk + 34))
+                        || '/' || count(*) filter (where c.wk + 28 <= v_today) as w4
+                 from cohort c group by c.wk) x)
+  ) into v_out;
+  return v_out;
+end;
+$$;
+revoke all on function public.admin_analytics(integer) from public, anon;
+grant execute on function public.admin_analytics(integer) to authenticated;
+
+-- SQL の準備状況に 15回目を足す
+create or replace function public.admin_setup_status()
+returns table (part integer, label text, ok boolean)
+language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  return query
+  select v.part, v.label, v.ok from (values
+    (1,  '記録とお店',                 to_regclass('public.drinks') is not null and to_regclass('public.shops') is not null),
+    (2,  '評価の履歴・公開ティア表',   to_regclass('public.shop_reviews') is not null and to_regclass('public.profiles') is not null),
+    (3,  '管理者メニュー',             to_regprocedure('public.admin_stats()') is not null),
+    (4,  '健康・翌日の体調',           to_regclass('public.day_conditions') is not null),
+    (5,  'ヘルスケアに送った量',       to_regclass('public.health_sent') is not null),
+    (6,  '0.5杯',                      exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'drinks' and c.column_name = 'cups' and c.data_type = 'numeric')),
+    (7,  '体の記録・退会',             to_regclass('public.body_logs') is not null and to_regprocedure('public.delete_my_account()') is not null),
+    (8,  '行きたいお店・好み',         to_regclass('public.wish_shops') is not null and exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'shops' and c.column_name = 'score_fav')),
+    (9,  'みんなの今日・勝った人',     to_regprocedure('public.community_stats()') is not null),
+    (10, '勝利のひとこと',             to_regclass('public.win_comments') is not null),
+    (11, '管理者メニューの強化',       to_regclass('public.announcements') is not null),
+    (12, '登録者の一覧',               to_regprocedure('public.admin_users()') is not null),
+    (13, '利用を止める・退会させる',   to_regclass('public.suspended_users') is not null),
+    (14, '管理者の操作の記録',         to_regclass('public.admin_log') is not null),
+    (15, '分析',                       to_regclass('public.app_events') is not null)
+  ) as v(part, label, ok)
+  order by v.part;
+end;
+$$;
+revoke all on function public.admin_setup_status() from public, anon;
+grant execute on function public.admin_setup_status() to authenticated;

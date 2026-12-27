@@ -882,8 +882,11 @@ details.howto summary { font-weight: 700; cursor: pointer; min-height: 40px; dis
 .mini + .mini { margin-top: 12px; }
 .mini-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; color: var(--muted); font-weight: 700; }
 .mini-head b { color: var(--ink); font-size: 16px; font-variant-numeric: tabular-nums; }
-.mini-bars { display: flex; align-items: flex-end; gap: 2px; height: 44px; margin-top: 4px; border-bottom: 1px solid var(--line); }
-.mini-bars i { flex: 1; min-width: 0; background: var(--amber); border-radius: 2px 2px 0 0; }
+.mini-bars { display: flex; align-items: stretch; gap: 2px; height: 52px; margin-top: 4px; border-bottom: 1px solid var(--line); }
+.mini-bars .col { flex: 1; min-width: 0; display: flex; align-items: flex-end; cursor: pointer; }
+.mini-bars i { display: block; width: 100%; background: var(--amber); border-radius: 3px 3px 0 0; }
+.mini-bars .col.on i { background: var(--amber-deep); }
+.mini-pick { margin-left: 8px; color: var(--ink); font-weight: 700; }
 .mini-axis { display: flex; justify-content: space-between; margin-top: 4px; font-size: 11px; color: var(--muted); }
 .admin-list { padding: 0 14px; }
 .admin-row { display: grid; grid-template-columns: 1.6em 1fr auto; align-items: baseline; gap: 8px; padding: 10px 0; border-top: 1px solid var(--hair); }
@@ -969,3 +972,19 @@ em.pending { font-style: normal; font-weight: 700; font-size: 11px; color: #fff;
 .log-row span { font-size: 14px; word-break: break-all; }
 .log-row p { margin: 2px 0 0; font-size: 13px; color: var(--ink); }
 .log-row small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; word-break: break-all; }
+
+/* 分析 */
+.ana-range { margin: 6px 0 4px; }
+.ana-range .chip { flex: 1; }
+.cohort { padding: 4px 10px; overflow-x: auto; }
+.cohort table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.cohort th, .cohort td { padding: 8px 4px; text-align: right; border-top: 1px solid var(--hair); white-space: nowrap; }
+.cohort thead th { border-top: 0; color: var(--muted); font-size: 12px; font-weight: 700; }
+.cohort tbody th { text-align: left; font-weight: 700; }
+.cohort td small { display: block; color: var(--muted); font-size: 11px; }
+.ana-bars { padding: 4px 14px 10px; margin-bottom: 10px; }
+.ab-row { padding-top: 10px; }
+.ab-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 14px; }
+.ab-top b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ab-track { display: block; height: 10px; margin-top: 5px; border-radius: 0 4px 4px 0; background: var(--hair); overflow: hidden; }
+.ab-track i { display: block; height: 100%; background: var(--amber); border-radius: 0 4px 4px 0; }
