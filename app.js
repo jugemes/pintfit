@@ -636,6 +636,11 @@
     });
   }
 
+  // ---------- ズームを止める（iPhone は viewport の指定だけでは止まらない） ----------
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault(), { passive: false }));
+  // 2本指で触ったときも、拡大しない
+  document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+
   // ---------- 使われ方の記録（管理者の分析用。管理者に見えるのは人数と割合だけ） ----------
   const evQueue = [];
   let evOff = false, evTimer = 0, hiddenAt = 0;

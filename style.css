@@ -26,6 +26,9 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
+/* アプリらしく：ズームしない・端で引っ張れない・横にずれない */
+html, body { overscroll-behavior: none; overflow-x: hidden; touch-action: pan-x pan-y; }
+button, a, input, select, label, [role="button"] { touch-action: manipulation; }
 body {
   margin: 0;
   background: var(--paper);
@@ -338,7 +341,7 @@ h1, h2, h3 { margin: 0; }
 .sheet {
   width: 100%; max-width: 560px;
   max-height: calc(100dvh - 24px - var(--safe-t));
-  overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: none;
   background: var(--paper);
   border: 1px solid var(--line); border-bottom: 0;
   border-radius: 16px 16px 0 0;
@@ -947,7 +950,7 @@ textarea { width: 100%; font: inherit; font-size: 16px; padding: 12px; border: 1
 .rb-close { width: 48px; background: none; border: 0; color: var(--muted); font-size: 20px; }
 
 /* 場所の候補 */
-.place-sugs { display: flex; gap: 6px; overflow-x: auto; margin: -2px 0 10px; padding-bottom: 2px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.place-sugs { display: flex; gap: 6px; overflow-x: auto; overscroll-behavior-x: contain; margin: -2px 0 10px; padding-bottom: 2px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .place-sugs:empty { display: none; }
 .place-sugs::-webkit-scrollbar { display: none; }
 .place-sug { flex: none; min-height: 36px; padding: 4px 12px; font-size: 14px; white-space: nowrap; max-width: 70vw; overflow: hidden; text-overflow: ellipsis; }
