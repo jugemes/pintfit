@@ -1211,7 +1211,8 @@ begin
     (13, '利用を止める・退会させる',   to_regclass('public.suspended_users') is not null),
     (14, '管理者の操作の記録',         to_regclass('public.admin_log') is not null),
     (15, '分析',                       to_regclass('public.app_events') is not null),
-    (16, '勝った人に いいね',          to_regclass('public.win_likes') is not null)
+    (16, '勝った人に いいね',          to_regclass('public.win_likes') is not null),
+    (17, 'スマホへの通知',             to_regclass('public.push_subs') is not null)
   ) as v(part, label, ok)
   order by v.part;
 end;
@@ -1357,7 +1358,8 @@ begin
     (13, '利用を止める・退会させる',   to_regclass('public.suspended_users') is not null),
     (14, '管理者の操作の記録',         to_regclass('public.admin_log') is not null),
     (15, '分析',                       to_regclass('public.app_events') is not null),
-    (16, '勝った人に いいね',          to_regclass('public.win_likes') is not null)
+    (16, '勝った人に いいね',          to_regclass('public.win_likes') is not null),
+    (17, 'スマホへの通知',             to_regclass('public.push_subs') is not null)
   ) as v(part, label, ok)
   order by v.part;
 end;
@@ -1458,3 +1460,214 @@ end;
 $$;
 revoke all on function public.like_win(text, boolean) from public, anon;
 grant execute on function public.like_win(text, boolean) to authenticated;
+
+-- =========================================================
+-- 追加（17回目）：スマホへの通知
+-- 端末ごとの通知の宛先を残し、❤️・勝った人・お知らせを届ける
+-- 送るのは Supabase の Edge Function「notify」。宛先や鍵は、その関数からしか読めない
+-- ここから下も、何度実行してもエラーになりません
+-- =========================================================
+
+-- 端末ごとの通知の宛先と、何を受け取るか
+create table if not exists public.push_subs (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  endpoint    text not null unique check (char_length(endpoint) <= 1000),
+  p256dh      text not null check (char_length(p256dh) <= 200),
+  auth        text not null check (char_length(auth) <= 100),
+  device      text check (char_length(device) <= 20),
+  like_on     boolean not null default true,
+  win_on      boolean not null default false,
+  ann_on      boolean not null default true,
+  created_at  timestamptz not null default now()
+);
+create index if not exists push_subs_user_idx on public.push_subs (user_id);
+alter table public.push_subs enable row level security;
+drop policy if exists "push_subs_own_read" on public.push_subs;
+drop policy if exists "push_subs_mfa" on public.push_subs;
+create policy "push_subs_own_read" on public.push_subs for select to authenticated using ((select auth.uid()) = user_id);
+create policy "push_subs_mfa" on public.push_subs as restrictive for all to authenticated using (public.mfa_ok()) with check (public.mfa_ok());
+revoke all on public.push_subs from anon, authenticated;
+grant select on public.push_subs to authenticated;
+
+-- 通知を送るための鍵（関数が最初に作って、ここに置く）
+create table if not exists public.push_config (
+  id           integer primary key default 1 check (id = 1),
+  public_key   text not null,
+  private_jwk  jsonb not null,
+  created_at   timestamptz not null default now()
+);
+alter table public.push_config enable row level security;
+revoke all on public.push_config from anon, authenticated;
+
+-- 同じ通知を二度送らないための控え
+create table if not exists public.push_sent (
+  kind     text not null,
+  ref      text not null,
+  user_id  uuid,
+  at       timestamptz not null default now(),
+  primary key (kind, ref)
+);
+create index if not exists push_sent_at_idx on public.push_sent (at);
+alter table public.push_sent enable row level security;
+revoke all on public.push_sent from anon, authenticated;
+
+-- この端末で通知を受け取る（同じ端末で別の人がログインしたら、その人に付け替える）
+create or replace function public.push_subscribe(p_endpoint text, p_p256dh text, p_auth text, p_device text default null)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if auth.uid() is null or not public.mfa_ok() then raise exception 'not_allowed'; end if;
+  if p_endpoint !~ '^https://' then raise exception 'bad_endpoint'; end if;
+  insert into public.push_subs (user_id, endpoint, p256dh, auth, device)
+  values (auth.uid(), p_endpoint, p_p256dh, p_auth, left(p_device, 20))
+  on conflict (endpoint) do update
+    set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, device = excluded.device,
+        like_on = case when public.push_subs.user_id = excluded.user_id then public.push_subs.like_on else true end,
+        win_on  = case when public.push_subs.user_id = excluded.user_id then public.push_subs.win_on else false end,
+        ann_on  = case when public.push_subs.user_id = excluded.user_id then public.push_subs.ann_on else true end;
+end;
+$$;
+revoke all on function public.push_subscribe(text, text, text, text) from public, anon;
+grant execute on function public.push_subscribe(text, text, text, text) to authenticated;
+
+-- この端末の通知をやめる
+create or replace function public.push_unsubscribe(p_endpoint text)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if auth.uid() is null then raise exception 'not_allowed'; end if;
+  delete from public.push_subs where endpoint = p_endpoint and user_id = auth.uid();
+end;
+$$;
+revoke all on function public.push_unsubscribe(text) from public, anon;
+grant execute on function public.push_unsubscribe(text) to authenticated;
+
+-- 何を受け取るか（自分のすべての端末に同じ設定）
+create or replace function public.push_set_prefs(p_like boolean, p_win boolean, p_ann boolean)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if auth.uid() is null or not public.mfa_ok() then raise exception 'not_allowed'; end if;
+  update public.push_subs set like_on = p_like, win_on = p_win, ann_on = p_ann where user_id = auth.uid();
+end;
+$$;
+revoke all on function public.push_set_prefs(boolean, boolean, boolean) from public, anon;
+grant execute on function public.push_set_prefs(boolean, boolean, boolean) to authenticated;
+
+-- ここから下は Edge Function「notify」だけが使う（アプリからは呼べない）
+create or replace function public.push_get_config()
+returns json
+language sql stable security definer set search_path = ''
+as $$
+  select json_build_object('public_key', c.public_key, 'private_jwk', c.private_jwk) from public.push_config c where c.id = 1;
+$$;
+
+create or replace function public.push_set_config(p_public text, p_private jsonb)
+returns json
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  insert into public.push_config (id, public_key, private_jwk) values (1, p_public, p_private) on conflict (id) do nothing;
+  return public.push_get_config();
+end;
+$$;
+
+-- 届かなくなった宛先を消す
+create or replace function public.push_drop(p_endpoints text[])
+returns void
+language sql security definer set search_path = ''
+as $$
+  delete from public.push_subs where endpoint = any (p_endpoints);
+$$;
+
+-- 何を・だれに送るかを決める。確かめられないものや、もう送ったものは空で返す
+create or replace function public.push_targets(p_kind text, p_actor uuid, p_ref text)
+returns table (endpoint text, p256dh text, auth text, title text, body text, url text, tag text)
+language plpgsql security definer set search_path = ''
+as $$
+#variable_conflict use_column
+declare
+  v_owner uuid; v_day date; v_name text; v_title text; v_body text; v_n integer;
+begin
+  if p_actor is null or exists (select 1 from public.suspended_users s where s.user_id = p_actor) then return; end if;
+  -- 名前を出している人だけ、名前を使う
+  select nullif(trim(p.display_name), '') into v_name
+    from public.profiles p where p.user_id = p_actor and coalesce(p.win_public, false);
+
+  if p_kind = 'test' then
+    -- 試しに送る：自分の端末だけ。10秒に1回まで
+    if exists (select 1 from public.push_sent s where s.kind = 'test' and s.ref = p_actor::text and s.at > now() - interval '10 seconds') then return; end if;
+    insert into public.push_sent (kind, ref, user_id) values ('test', p_actor::text, p_actor)
+      on conflict (kind, ref) do update set at = now();
+    return query select s.endpoint, s.p256dh, s.auth, 'Pintfit'::text, '通知が届きました'::text, './'::text, 'test'::text
+      from public.push_subs s where s.user_id = p_actor;
+
+  elsif p_kind = 'like' then
+    -- ❤️：押した記録があるときだけ、WIN の本人に。同じ人からの同じ WIN には一度だけ
+    select x.user_id, x.day into v_owner, v_day
+      from (
+        select dr.user_id, ((dr.drunk_at at time zone 'Asia/Tokyo') - interval '5 hours')::date as day,
+               sum(dr.volume_ml * dr.cups * dr.abv / 100.0 * 0.8) as g
+          from public.drinks dr
+         where dr.drunk_at >= now() - interval '8 days'
+         group by 1, 2
+      ) x
+     where x.g >= 119.999 and md5(x.user_id::text || ':' || x.day::text) = p_ref
+     limit 1;
+    if v_owner is null or v_owner = p_actor then return; end if;
+    if not exists (select 1 from public.win_likes l where l.win_user = v_owner and l.day = v_day and l.liker = p_actor) then return; end if;
+    insert into public.push_sent (kind, ref, user_id) values ('like', v_owner::text || ':' || v_day::text || ':' || p_actor::text, p_actor)
+      on conflict (kind, ref) do nothing;
+    get diagnostics v_n = row_count;
+    if v_n = 0 then return; end if;
+    return query select s.endpoint, s.p256dh, s.auth, 'Pintfit'::text,
+        (case when v_name is not null then v_name || 'さんから ❤️ が届きました' else '自分の WIN に ❤️ が届きました' end)::text,
+        './?open=win'::text, ('like-' || v_day::text)::text
+      from public.push_subs s where s.user_id = v_owner and s.like_on;
+
+  elsif p_kind = 'win' then
+    -- 勝った人：その日の量が本当に 120g を超えていて、昨日か今日のときだけ。1人1日一度
+    begin v_day := p_ref::date; exception when others then return; end;
+    if v_day < ((now() at time zone 'Asia/Tokyo') - interval '5 hours')::date - 1 then return; end if;
+    if coalesce((select sum(dr.volume_ml * dr.cups * dr.abv / 100.0 * 0.8) from public.drinks dr
+                  where dr.user_id = p_actor and ((dr.drunk_at at time zone 'Asia/Tokyo') - interval '5 hours')::date = v_day), 0) < 119.999 then return; end if;
+    insert into public.push_sent (kind, ref, user_id) values ('win', p_actor::text || ':' || v_day::text, p_actor)
+      on conflict (kind, ref) do nothing;
+    get diagnostics v_n = row_count;
+    if v_n = 0 then return; end if;
+    return query select s.endpoint, s.p256dh, s.auth, 'Pintfit'::text,
+        (case when v_name is not null then v_name || 'さんが自分との戦いに勝利' else '自分との戦いに勝った人がいます' end)::text,
+        './?open=win'::text, 'win'::text
+      from public.push_subs s
+     where s.win_on and s.user_id <> p_actor
+       and not exists (select 1 from public.suspended_users su where su.user_id = s.user_id);
+
+  elsif p_kind = 'ann' then
+    -- お知らせ：管理者が出したものを、一度だけ
+    if not exists (select 1 from public.admins a where a.user_id = p_actor) then return; end if;
+    select a.title, a.body into v_title, v_body from public.announcements a where a.id::text = p_ref and a.created_at > now() - interval '1 day';
+    if v_title is null then return; end if;
+    insert into public.push_sent (kind, ref, user_id) values ('ann', p_ref, p_actor) on conflict (kind, ref) do nothing;
+    get diagnostics v_n = row_count;
+    if v_n = 0 then return; end if;
+    return query select s.endpoint, s.p256dh, s.auth, v_title, left(v_body, 120), './?open=news'::text, ('ann-' || p_ref)::text
+      from public.push_subs s
+     where s.ann_on and not exists (select 1 from public.suspended_users su where su.user_id = s.user_id);
+  end if;
+  -- 古い控えは消す
+  delete from public.push_sent ps where ps.at < now() - interval '30 days';
+end;
+$$;
+
+revoke all on function public.push_get_config() from public, anon, authenticated;
+revoke all on function public.push_set_config(text, jsonb) from public, anon, authenticated;
+revoke all on function public.push_drop(text[]) from public, anon, authenticated;
+revoke all on function public.push_targets(text, uuid, text) from public, anon, authenticated;
+grant execute on function public.push_get_config() to service_role;
+grant execute on function public.push_set_config(text, jsonb) to service_role;
+grant execute on function public.push_drop(text[]) to service_role;
+grant execute on function public.push_targets(text, uuid, text) to service_role;

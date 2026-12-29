@@ -363,7 +363,7 @@
   async function setUser(user) {
     if (!user) {
       S.user = null;
-      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false; S.conditions = new Map(); S.hkSent = {}; S.hkRemote = false; S.body = []; S.wishes = []; S.comm = null; S.wins = null; S.commAt = 0; S.winCmts = new Map(); S.ready = {}; S.ann = []; S.favKinds = []; S.offlineView = false; S.loaded = false;
+      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false; S.conditions = new Map(); S.hkSent = {}; S.hkRemote = false; S.body = []; S.wishes = []; S.comm = null; S.wins = null; S.commAt = 0; S.winCmts = new Map(); S.ready = {}; S.ann = []; S.favKinds = []; S.pushRows = []; S.offlineView = false; S.loaded = false;
       $('#outboxBar').hidden = true;
       $('#authPw').value = '';
       closeSheets();
@@ -404,6 +404,173 @@
       loadData();
       track('open');
     }
+  }
+
+  // ---------- スマホへの通知 ----------
+  // 宛先は Supabase に置き、送るのは Edge Function「notify」
+  const pushSupported = () => /^https?:$/.test(location.protocol) && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  let pushKey = '', pushFn = null, pushSub = undefined, pushBusy = false;
+  function unb64u(s) {
+    const t = s.replace(/-/g, '+').replace(/_/g, '/');
+    const bin = atob(t + '='.repeat((4 - (t.length % 4)) % 4));
+    return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  }
+  async function swReg() {
+    const r = await navigator.serviceWorker.getRegistration();
+    return r || navigator.serviceWorker.register('./sw.js');
+  }
+  async function callNotify(body) {
+    const { data, error } = await sb.functions.invoke('notify', { body });
+    if (error) {
+      let detail = '';
+      try { detail = error.context && typeof error.context.json === 'function' ? (await error.context.json()).error || '' : ''; } catch (_) { /* なくてもよい */ }
+      const e = new Error(detail || error.message || 'notify');
+      e.fnMissing = !detail && navigator.onLine;
+      throw e;
+    }
+    return data || {};
+  }
+  // 関数が用意されているか（1回だけ確かめる）
+  async function pushReady() {
+    if (pushFn !== null) return pushFn;
+    try { pushKey = (await callNotify({ type: 'key' })).key || ''; pushFn = !!pushKey; } catch (e) { pushFn = e.fnMissing ? false : null; }
+    return pushFn;
+  }
+  // ほかの人への通知のきっかけ（送れなくても、何もしない）
+  function notify(type, ref) {
+    if (!S.user || !S.ready.push || pushFn === false) return;
+    callNotify({ type, ref: String(ref) }).catch(() => {});
+  }
+  // 自分が勝ったら、勝った人の通知を出す（1日1回）
+  function notifyWinIfAny() {
+    if (!S.user || !S.ready.push) return;
+    const k = `pintfit.winPushed.${S.user.id}`;
+    let done = [];
+    try { done = JSON.parse(localStorage.getItem(k) || '[]'); } catch (_) { done = []; }
+    const map = byDayMap(S.drinks.filter((x) => !x._pending));
+    [todayKey(), addDays(todayKey(), -1)].forEach((day) => {
+      const v = map.get(day);
+      if (!v || !reachedLine(v.g) || done.includes(day)) return;
+      done = done.concat(day).slice(-10);
+      try { localStorage.setItem(k, JSON.stringify(done)); } catch (_) { /* なくてもよい */ }
+      notify('win', day);
+    });
+  }
+  const myPushRow = () => (pushSub ? (S.pushRows || []).find((r) => r.endpoint === pushSub.endpoint) : null);
+  async function renderPush() {
+    const sec = $('#pushSec'), box = $('#pushBox');
+    if (!S.ready.push) {
+      sec.hidden = !S.isAdmin;
+      box.innerHTML = '<p class="hint">Supabase で17回目の SQL を実行すると使えます</p>';
+      return;
+    }
+    sec.hidden = false;
+    if (!pushSupported()) {
+      box.innerHTML = DEVICE === 'ios' && !isStandalone()
+        ? '<p class="hint">ホーム画面に追加して開くと、通知を受け取れます</p><button type="button" class="btn wide" data-push-a2hs>ホーム画面に追加する方法</button>'
+        : '<p class="hint">このブラウザでは通知を受け取れません</p>';
+      return;
+    }
+    if (pushSub === undefined) {
+      box.innerHTML = '<p class="hint">確かめています…</p>';
+      try { pushSub = await (await swReg()).pushManager.getSubscription(); } catch (_) { pushSub = null; }
+    }
+    const ready = await pushReady();
+    if (ready === false) {
+      sec.hidden = !S.isAdmin;
+      box.innerHTML = '<p class="hint">Supabase で Edge Function「notify」を作ると使えます</p>';
+      return;
+    }
+    const row = myPushRow();
+    if (Notification.permission === 'denied') {
+      box.innerHTML = '<p class="hint">通知が許可されていません。端末の設定で、Pintfit の通知をオンにしてください</p>';
+      return;
+    }
+    if (!row || Notification.permission !== 'granted') {
+      box.innerHTML = '<button type="button" class="btn primary wide" data-push-on>この端末で通知を受け取る</button>';
+      return;
+    }
+    const sw = (id, on, label) => `<label class="switch"><input type="checkbox" data-push-pref="${id}"${on ? ' checked' : ''}><span>${label}</span></label>`;
+    box.innerHTML = sw('like', row.like_on, '自分の WIN に ❤️ が届いたとき')
+      + sw('win', row.win_on, 'だれかが自分との戦いに勝ったとき')
+      + sw('ann', row.ann_on, 'お知らせが出たとき')
+      + '<div class="row2"><button type="button" class="btn" data-push-test>試しに送る</button><button type="button" class="btn" data-push-off>通知を止める</button></div>';
+  }
+  async function reloadPushRows() {
+    try { S.pushRows = await fetchAll('push_subs', 'created_at'); } catch (_) { /* そのまま */ }
+  }
+  $('#pushBox').addEventListener('click', async (ev) => {
+    const t = ev.target;
+    if (t.closest('[data-push-a2hs]')) { openA2hs(); return; }
+    const on = t.closest('[data-push-on]'), off = t.closest('[data-push-off]'), test = t.closest('[data-push-test]');
+    if (!(on || off || test) || pushBusy) return;
+    pushBusy = true;
+    const btn = on || off || test;
+    btn.disabled = true;
+    try {
+      if (on) {
+        // 許可を聞くのは、押してすぐでないと iPhone では出ない
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') { await renderPush(); return; }
+        if (!pushKey) { pushFn = null; await pushReady(); }
+        if (!pushKey) throw new Error('通知の準備ができていません。少しあとでお試しください');
+        const reg = await swReg();
+        let sub = await reg.pushManager.getSubscription();
+        const cur = sub && sub.options && sub.options.applicationServerKey;
+        if (sub && cur && b64(cur) !== b64(unb64u(pushKey))) { await sub.unsubscribe(); sub = null; }
+        if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64u(pushKey) });
+        const j = sub.toJSON();
+        const { error } = await sb.rpc('push_subscribe', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_device: DEVICE });
+        if (error) throw error;
+        pushSub = sub;
+        await reloadPushRows();
+        track('push_on');
+        toast('この端末で通知を受け取ります');
+      } else if (off) {
+        const ep = pushSub && pushSub.endpoint;
+        try { if (pushSub) await pushSub.unsubscribe(); } catch (_) { /* 止められなくても、宛先は消す */ }
+        if (ep) await sb.rpc('push_unsubscribe', { p_endpoint: ep });
+        pushSub = null;
+        await reloadPushRows();
+        toast('この端末の通知を止めました');
+      } else if (test) {
+        const r = await callNotify({ type: 'test' });
+        toast(r.sent ? '送りました。少しすると届きます' : r.targets ? '送れませんでした。いったん止めて、もう一度受け取る設定にしてください' : '少し時間をあけて、もう一度お試しください');
+      }
+    } catch (e) {
+      toast(e && e.fnMissing ? '通知の準備ができていません' : msg(e));
+    } finally {
+      pushBusy = false;
+      btn.disabled = false;
+      renderPush();
+    }
+  });
+  const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf instanceof ArrayBuffer ? buf : buf.buffer)));
+  $('#pushBox').addEventListener('change', async (ev) => {
+    const c = ev.target.closest('[data-push-pref]');
+    if (!c) return;
+    const val = (id) => $(`[data-push-pref="${id}"]`).checked;
+    const { error } = await sb.rpc('push_set_prefs', { p_like: val('like'), p_win: val('win'), p_ann: val('ann') });
+    if (error) { c.checked = !c.checked; toast(msg(error)); return; }
+    (S.pushRows || []).forEach((r) => { r.like_on = val('like'); r.win_on = val('win'); r.ann_on = val('ann'); });
+  });
+  // 通知を押して開いたとき
+  let pendingOpen = new URLSearchParams(location.search).get('open');
+  if (pendingOpen) { try { history.replaceState(null, '', location.pathname); } catch (_) { /* なくてもよい */ } }
+  function openPending() {
+    if (!pendingOpen || !S.user) return;
+    const seg = pendingOpen === 'news' ? 'news' : 'win';
+    pendingOpen = null;
+    $('#newsBtn').click();
+    showNewsSeg(seg);
+  }
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (ev) => {
+      if (!ev.data || ev.data.type !== 'open') return;
+      pendingOpen = new URL(ev.data.url, location.href).searchParams.get('open') || 'win';
+      S.commAt = 0;
+      loadCommunity(false);
+    });
   }
 
   // ---------- 使われ方の記録（管理者の分析用。管理者に見えるのは人数と割合だけ） ----------
@@ -577,6 +744,7 @@
       S.drinks = S.drinks.map((x) => (sentIds.has(x.id) && !restIds.has(x.id) ? { ...x, _pending: false } : x));
       renderAll();
       toast(`この端末に置いていた記録 ${q.length}件を送りました`);
+      notifyWinIfAny();
       if (S.offlineView) loadData();
     } catch (e) {
       if (manual) toast(isNetErr(e) ? 'まだつながっていません' : msg(e));
@@ -611,6 +779,7 @@
       S.hkRemote = false;
       S.hkSent = hkLocal();
     }
+    try { S.pushRows = await fetchAll('push_subs', 'created_at'); S.ready.push = true; } catch (e) { S.pushRows = []; S.ready.push = !isMissing(e); }
     try { S.body = await fetchAll('body_logs', 'day'); S.ready.body = true; } catch (e) { S.body = []; S.ready.body = !isMissing(e); }
     try { S.wishes = await fetchAll('wish_shops', 'created_at'); S.ready.wish = true; } catch (e) { S.wishes = []; S.ready.wish = !isMissing(e); }
     try {
@@ -847,6 +1016,7 @@
     S.drinks = S.drinks.filter((x) => x.id !== up.id).concat([up]).sort(byTime);
     renderAll();
     track('plus1');
+    notifyWinIfAny();
     toast(`${up.kind} ${fmtMl(up.volume_ml)} × ${up.cups}`);
   }
 
@@ -1189,6 +1359,7 @@
       const g = newRows.reduce((a, r) => a + alc(r), 0);
       const cups = newRows.reduce((a, r) => a + r.cups, 0);
       track(S.editDrink ? 'edit' : 'record', offline ? 'offline' : null);
+      if (!offline) notifyWinIfAny();
       if (offline && !S.editDrink) toast('電波がないので、この端末に置きました。つながったら送ります');
       else toast(!S.editDrink ? `記録しました　${cups}杯・${fmtG(g)}`
         : newRows.length > 1 ? `${newRows.slice(1).map((r) => r.kind).join('・')}を追加しました` : '保存しました');
@@ -2294,7 +2465,8 @@
     } catch (_) { S.comm = false; S.wins = false; }
     renderComm();
     paintNewsDot();
-    if (first) { toastNewWins(); toastNewLikes(newWins().length ? 3200 : 0); }
+    if (pendingOpen) openPending();
+    else if (first) { toastNewWins(); toastNewLikes(newWins().length ? 3200 : 0); }
   }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible' || !S.user) return;
@@ -2408,6 +2580,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2026-12-29', title: 'スマホへの通知', body: ['設定の「通知」で、この端末で通知を受け取れます', '自分の WIN に ❤️ が届いたとき、お知らせが出たときに届きます。だれかが勝ったときの通知は、オンにしたときだけ', 'iPhone はホーム画面に追加して開いたときに使えます'] },
     { id: '2026-12-28', title: 'ブランデーとテキーラ', body: ['お酒の種類に「ブランデー」と「テキーラ」を足しました', '度数は40%で入ります。お酒に合わせて変えられます', 'テキーラのカクテルは、テキーラそのものの量（45ml）で数えます'] },
     { id: '2026-12-27-3', title: '勝った人に ❤️', body: ['お知らせの「勝った人」で、♡ を押すと ❤️ を送れます。もう一度押すと取り消せます', '自分の WIN に ❤️ が届くと、お知らせに点がつきます。送った人のうち、名前を出している人の名前が出ます'] },
     { id: '2026-12-27-2', title: 'CSV の取り込み', body: ['設定の「データ」から、飲酒記録を CSV で取り込めます。書き出した CSV や、ほかのアプリの記録を移せます', 'もう入っている記録は、二重にならないよう飛ばします'] },
@@ -2485,6 +2658,7 @@
       return;
     }
     if (typeof data === 'number') { w.likes = data; renderWinList(); }
+    if (on) notify('like', w.win_key);
   });
   // 管理者：ふさわしくないひとことを消す
   $('#winList').addEventListener('click', async (ev) => {
@@ -2610,6 +2784,7 @@
   });
   function openSettings() {
     track('settings');
+    renderPush();
     renderFavKinds();
     $('#setEmail').textContent = S.user && S.user.email ? `ログイン中：${S.user.email}` : '';
     $('#pubName').value = S.profile ? S.profile.display_name : '';
@@ -2668,7 +2843,7 @@
   });
   // ---------- 分析 ----------
   const FEATURE_NAMES = {
-    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', shop: 'お店を評価', wish: '行きたいお店', win_comment: '勝利のひとこと',
+    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', wish: '行きたいお店', win_comment: '勝利のひとこと',
     body: '体の記録', review_img: 'ふりかえりの画像', csv_export: 'CSV 書き出し', csv_import: 'CSV 取り込み', news: 'お知らせを見る',
     settings: '設定を開く', fav_kinds: 'よく飲むお酒', theme: '見た目を変える',
   };
@@ -2906,7 +3081,8 @@
     if (!confirm(`「${title}」を全員のお知らせに出しますか？`)) return;
     const btn = $('#annPost'); btn.disabled = true;
     try {
-      await adminRpc('admin_post_announcement', { p_title: title, p_body: body });
+      const annId = await adminRpc('admin_post_announcement', { p_title: title, p_body: body });
+      if (typeof annId === 'string') notify('ann', annId);
       $('#annTitle').value = ''; $('#annBody').value = '';
       m.className = 'msg ok'; m.textContent = '出しました';
       await loadAdminExtras(); paintNewsDot();
