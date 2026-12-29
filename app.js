@@ -73,9 +73,6 @@
     { label: '缶', ml: 350 },
     { label: 'ロング缶', ml: 500 },
   ];
-  // 氷の分を引く前（2026/12/21 より前）に入れた記録の量 → 今の選択肢
-  const ICED_SINCE = '2026-12-21';
-  const ICED_OLD = { 250: 180, 350: 250, 600: 400, 800: 550, 1000: 700 };
   const SIZES_BY_KIND = {
     'ビール': [
       { label: '小ジョッキ', ml: 250 },
@@ -195,6 +192,9 @@
     .test([(e && e.code) || '', (e && e.message) || String(e)].join(' '));
   // その機能を画面に出してよいか（準備ができていないものは、管理者にだけ出す）
   const can = (k) => S.isAdmin || S.ready[k] !== false;
+  // SQL の準備ができていないとき。SQL の話は管理者にだけ出す
+  const SQL_HINT = 'Supabase で schema.sql の全文を実行すると使えます';
+  const needSql = () => (S.isAdmin ? SQL_HINT : 'いまは使えません。少しあとでお試しください');
   function msgFor(e) {
     const m = [(e && e.code) || '', (e && e.name) || '', (e && e.message) || String(e)].join(' ');
     if (/NotAllowedError|AbortError|cancel/i.test(m)) return 'パスキーの操作が取り消されたか、時間切れになりました';
@@ -205,7 +205,7 @@
     if (/webauthn_challenge_(expired|not_found)/i.test(m)) return '時間切れです。もう一度お試しください';
     if (/webauthn_verification_failed|SecurityError|RP ID|relying party/i.test(m)) return 'パスキーを確かめられませんでした（Supabase のパスキー設定の URL を確認してください）';
     if (/too_many_passkeys/i.test(m)) return '登録できるパスキーの数を超えています。使っていないものを削除してください';
-    if (/invalid input syntax for type integer/i.test(m)) return '0.5杯を保存するには、Supabase で6回目の SQL を実行してください';
+    if (/invalid input syntax for type integer|win_comments|wish_shops|score_fav|win_public|body_logs|Could not find the function|does not exist|Could not find the table|schema cache/i.test(m)) return needSql();
     if (/Invalid login credentials/i.test(m)) return 'メールアドレスかパスワードが違います';
     if (/user_banned|User is banned/i.test(m)) return 'このアカウントは利用できません';
     if (/target_admin/.test(m)) return '管理者は選べません。先に SQL Editor で管理者から外してください';
@@ -216,15 +216,8 @@
     if (/Email not confirmed/i.test(m)) return 'メールアドレスの確認が済んでいません';
     if (/rate limit|too many/i.test(m)) return 'しばらく待ってからお試しください';
     if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return '電波がないか、通信に失敗しました。つながってからもう一度お試しください';
-    if (/win_comments/i.test(m)) return '勝利のひとことを使うには、Supabase で10回目の SQL を実行してください';
-    if (/wish_shops/i.test(m)) return '行きたいお店を使うには、Supabase で8回目の SQL を実行してください';
-    if (/score_fav/i.test(m)) return '好みを入れるには、Supabase で8回目の SQL を実行してください';
-    if (/win_public/i.test(m)) return 'WIN の名前を出すには、Supabase で9回目の SQL を実行してください';
-    if (/body_logs/i.test(m)) return '体の記録を使うには、Supabase で7回目の SQL を実行してください';
-    if (/Could not find the function/i.test(m)) return 'Supabase で7回目の SQL を実行してください';
     if (/should be different|same as the old/i.test(m)) return '今と同じパスワードです';
     if (/mfa_required/i.test(m)) return '確認コードを入れてログインし直してから操作してください';
-    if (/does not exist|Could not find the table|schema cache/i.test(m)) return 'データの保存先がまだ準備されていません（schema.sql を実行してください）';
     if (/Invalid TOTP|invalid code|code.*(expired|invalid)|mfa_verification_failed/i.test(m)) return '確認コードが違うか、時間切れです。新しいコードを入れてください';
     if (/AAL2 required|aal2/i.test(m)) return 'いったんログアウトして、確認コードを入れてログインし直してから操作してください';
     if (/enroll.*(not enabled|disabled)|MFA.*(not enabled|disabled)/i.test(m)) return 'Supabase で二段階認証（TOTP）が有効になっていません';
@@ -467,7 +460,7 @@
     };
     if (!S.ready.push) {
       show(S.isAdmin);
-      note('<p class="hint">Supabase で17回目の SQL を実行すると使えます</p>', '準備中');
+      note('<p class="hint">Supabase で schema.sql の全文を実行すると使えます</p>', '準備中');
       return;
     }
     show(true);
@@ -865,9 +858,7 @@
     const hasCol = async (t, col) => {
       try { const { error } = await sb.from(t).select(col).limit(1); return !(error && isMissing(error)); } catch (_) { return true; }
     };
-    [S.ready.fav, S.ready.winPub, S.ready.iced] = await Promise.all([
-      hasCol('shops', 'score_fav'), hasCol('profiles', 'win_public'), hasCol('profiles', 'iced_fixed_at'),
-    ]);
+    [S.ready.fav, S.ready.winPub] = await Promise.all([hasCol('shops', 'score_fav'), hasCol('profiles', 'win_public')]);
     try {
       const { data, error } = await sb.from('profiles').select('*').maybeSingle();
       S.profile = error ? null : data;
@@ -1101,7 +1092,6 @@
     const last = lastOfKind(kind);
     const preset = KINDS.find((k) => k.name === kind) || KINDS[0];
     let ml = last ? last.volume_ml : preset.ml;
-    if (last && !prof().iced_fixed_at && sizesFor(kind) === ICED && String(last.created_at || '') < ICED_SINCE && ICED_OLD[ml]) ml = ICED_OLD[ml];
     return { kind, ml, abv: last ? last.abv : preset.abv, cups: 1, custom: !sizesFor(kind).some((s) => s.ml === ml) };
   }
   function defaultLine() {
@@ -1117,7 +1107,6 @@
     return prev === 'ビール' ? 'ハイボール' : 'ビール';
   }
 
-  $('#hopChips').innerHTML = Array.from({ length: MAX_HOPS }, (_, i) => `<button type="button" class="chip" data-hops="${i + 1}">${i + 1}軒</button>`).join('');
 
   function lineHtml(ln, editable) {
     const sizes = sizesFor(ln.kind);
@@ -1158,17 +1147,18 @@
     const f = S.form;
     const multi = f.shops.length > 1;
     const edit = !!S.editDrink;
-    $$('[data-hops]').forEach((b) => b.classList.toggle('on', Number(b.dataset.hops) === f.shops.length));
     $('#shopBlocks').innerHTML = f.shops.map((sh, si) => `<div class="hop-block" data-si="${si}">`
+      + (si > 0 ? `<div class="hop-head"><b>${si + 1}軒目</b><button type="button" class="link-btn" data-hop-del>このお店を消す</button></div>` : '')
       + '<div class="place-time">'
-      + `<label class="field"><span>${multi ? `${si + 1}軒目` : '場所'}</span>`
+      + `<label class="field"><span>${si > 0 ? '店名' : multi ? '1軒目' : '場所'}</span>`
       + `<input type="text" maxlength="60" data-place value="${esc(sh.place)}" placeholder="${si === 0 ? '店名・自宅など' : '店名'}" autocomplete="off"></label>`
       + `<div class="field"><span>${multi ? '入った時刻' : '時刻'}</span>${timePickHtml(sh.time)}</div>`
       + `</div><div class="place-sugs" data-sugs>${placeSugHtml(sh.place)}</div><p class="night-hint" hidden></p>`
       + `<div class="field"><span>お酒</span>`
       + sh.lines.map((ln, li) => `<div data-li="${li}">${lineHtml(ln, edit ? li > 0 : sh.lines.length > 1)}</div>`).join('')
       + `<button type="button" class="btn add-line" data-add>＋ お酒を追加</button>`
-      + '</div></div>').join('');
+      + '</div></div>').join('')
+      + (!edit && f.shops.length < MAX_HOPS ? `<button type="button" class="link-btn hop-add" data-hop-add>＋ はしご酒（${f.shops.length + 1}軒目を足す）</button>` : '');
     calcDrink();
     nightHints();
   }
@@ -1206,18 +1196,23 @@
     return { sh, ln, lineEl };
   }
 
-  $('#hopChips').addEventListener('click', (ev) => {
-    const b = ev.target.closest('[data-hops]'); if (!b) return;
-    const n = Number(b.dataset.hops);
-    const shops = S.form.shops;
-    // 次のお店の時刻は、前のお店の 1 時間後を最初に入れておく（あとで直せる）
-    while (shops.length < n) shops.push({ place: '', time: addHour(shops[shops.length - 1].time, 1), lines: [defaultLine()] });
-    shops.length = n;
-    renderForm();
-  });
-
   $('#shopBlocks').addEventListener('click', (ev) => {
     const t = ev.target;
+    const shops = S.form.shops;
+    if (t.closest('[data-hop-add]')) {
+      // 次のお店の時刻は、前のお店の 1 時間後を最初に入れておく（あとで直せる）
+      if (shops.length < MAX_HOPS) shops.push({ place: '', time: addHour(shops[shops.length - 1].time, 1), lines: [defaultLine()] });
+      renderForm();
+      const last = $$('#shopBlocks .hop-block').pop();
+      if (last) last.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      return;
+    }
+    const hd = t.closest('[data-hop-del]');
+    if (hd) {
+      shops.splice(Number(hd.closest('[data-si]').dataset.si), 1);
+      renderForm();
+      return;
+    }
     const { sh, ln, lineEl } = where(t);
     if (!sh) return;
     const sug = t.closest('[data-sug]');
@@ -1327,7 +1322,6 @@
     $('#drinkTitle').textContent = rec ? '記録を編集' : '記録';
     $('#drinkSave').textContent = rec ? '保存' : '記録する';
     $('#drinkDelete').hidden = !rec;
-    $('#hopField').hidden = !!rec; // 直すときは 1 件ずつ
     fillPlaceList();
     if (rec) {
       $('#dDate').value = rec._day;
@@ -1534,8 +1528,12 @@
   const COND_MIN = 5;
   const COND_BINS = [[0, 20, '20gまで'], [20, 40, '20〜40g'], [40, 60, '40〜60g'], [60, 100, '60〜100g'], [100, Infinity, '100g〜']];
   function condRelHtml(logs) {
+    if (!logs.length) return '<div class="card health-card"><p class="h-note">飲んだ翌朝の体調を記録すると、ここに出ます</p></div>';
+    const yes = logs.filter((x) => x.hv >= 1);
+    const minG = yes.length ? Math.min(...yes.map((x) => x.v.g)) : 0;
+    const sum = `<p class="cr-sum">記録した日 ${logs.length}日（うち二日酔い ${yes.length}日）${yes.length ? `・二日酔いした最少の量 ${fmtG(minG)}` : ''}</p>`;
     if (logs.length < COND_MIN) {
-      return logs.length ? `<p class="hint cond-more">体調の記録があと${COND_MIN - logs.length}日分あると、量やお酒ごとの違いが見えてきます</p>` : '';
+      return `<div class="card health-card cond-rel">${sum}<p class="h-note">あと${COND_MIN - logs.length}日分あると、何gから二日酔いになりやすいか、お酒ごとの違いが見えてきます</p></div>`;
     }
     const rate = (a) => a.filter((x) => x.hv >= 1).length / a.length;
     const rowsHtml = (rows) => rows.map((r) => {
@@ -1550,9 +1548,9 @@
     // ここから上で二日酔いが多くなる量（2日以上あって、半分以上が二日酔いになったいちばん少ない量の区切り）
     const edge = bins.find((b) => b.lo > 0 && b.list.length >= 2 && rate(b.list) >= 0.5 && bins.filter((x) => x.lo >= b.lo).every((x) => x.list.length < 2 || rate(x.list) >= 0.5));
     let html = '<div class="card health-card cond-rel">';
-    html += edge
+    html += (edge
       ? `<p class="cr-lead"><b>${edge.lo}g</b> を超えると、二日酔いになりやすい<small>中ジョッキ ${Math.round(edge.lo / 14 * 10) / 10}杯ほど</small></p>`
-      : `<p class="cr-lead">量による違いは、まだはっきりしません</p>`;
+      : `<p class="cr-lead">量による違いは、まだはっきりしません</p>`) + sum;
     html += '<p class="cr-key"><span><i></i>軽い</span><span><i class="cr-hard"></i>つらい・ひどい</span></p>';
     html += '<h4 class="cr-h">量ごとの二日酔い</h4>' + rowsHtml(bins);
     // お酒ごと（その日にいちばん多く飲んだお酒）
@@ -1642,50 +1640,20 @@
       + `<div class="h-row"><span>60g以上の日</span><b>${r4.binge}日</b></div>`
       + `<div class="h-row"><span>休肝日（週あたり）</span><b>${r4.days ? Math.round((r4.freeDays / r4.days) * 7 * 10) / 10 : 0}日</b></div>`
       + (r4.days < 7 ? '<p class="h-note">記録が少ないため参考値です</p>' : '')
-      + (p.sex ? '' : '<p class="h-note">性別が未設定です</p>')
+      + (p.sex ? '' : '<p class="h-note">性別が未設定です。<button type="button" class="link-btn inline-link" data-health-edit>入れる</button>と、目安が性別に合います</p>')
       + '<p class="src">基準：厚生労働省 飲酒ガイドライン（1日 男性40g・女性20g）</p></div>';
 
     // 体調と量の関係
     const logs = Array.from(S.conditions, ([k, hv]) => ({ k, hv, v: map.get(k) })).filter((x) => x.v && x.v.g > 0);
-    html += '<h2 class="sec-title">体調と量の関係</h2><div class="card health-card">';
-    if (!logs.length) {
-      html += '<p class="h-note">飲んだ翌日の体調を記録すると、ここに出ます</p>';
-    } else {
-      const yes = logs.filter((x) => x.hv >= 1);
-      const no = logs.filter((x) => x.hv === 0);
-      const avgOf = (a) => a.reduce((t, x) => t + x.v.g, 0) / a.length;
-      html += `<div class="h-row"><span>記録した日</span><b>${logs.length}日</b><small>うち二日酔い ${yes.length}日</small></div>`;
-      if (yes.length) html += `<div class="h-row"><span>二日酔いした日の平均</span><b>${fmtG(avgOf(yes))}</b></div>`;
-      if (no.length) html += `<div class="h-row"><span>二日酔いしなかった日の平均</span><b>${fmtG(avgOf(no))}</b></div>`;
-      if (yes.length) {
-        const min = Math.min(...yes.map((x) => x.v.g));
-        html += `<div class="h-row"><span>二日酔いした最少の量</span><b>${fmtG(min)}</b><small>中ジョッキ ${Math.round(min / 14 * 10) / 10}杯</small></div>`;
-      }
-    }
-    html += '</div>' + condRelHtml(logs);
+    html += '<h2 class="sec-title">体調と量の関係</h2>' + condRelHtml(logs);
 
     html += bodySectionHtml(map);
-
-    // 週ごとの推移
-    const weeks = [];
-    for (let i = 7; i >= 0; i--) {
-      const k = addDays(ws, -7 * i);
-      weeks.push({ label: `${mdk(k)}〜`, v: rangeStats(map, k, addDays(k, 6)).g });
-    }
-    html += `<h2 class="sec-title">週ごとの純アルコール</h2><div class="bars card">${barRows(weeks, fmtG)}`
-      + `<p class="h-note small">上限 週${goal}g</p></div>`;
-
-    // プロフィール
-    const sexLabel = { male: '男性', female: '女性' }[p.sex] || '未設定';
-    html += '<h2 class="sec-title">プロフィール<button type="button" class="link-btn sec-act" id="healthEdit">編集</button></h2><div class="card health-card">'
-      + `<div class="h-row"><span>性別</span><b class="plain">${sexLabel}</b></div>`
-      + `<div class="h-row"><span>体重</span><b class="plain">${p.weight_kg ? Number(p.weight_kg) + 'kg' : '未設定'}</b></div>`
-      + `<div class="h-row"><span>休肝日の目標</span><b class="plain">週${fg}日</b></div></div>`;
+    html += '<p class="h-foot"><button type="button" class="link-btn" data-health-edit>性別・体重・休肝日の目標を変える</button></p>';
 
     $('#healthBody').innerHTML = html;
   }
   $('#healthBody').addEventListener('click', (ev) => {
-    if (ev.target.closest('#healthEdit, #healthEdit2')) openHealth();
+    if (ev.target.closest('#healthEdit2, [data-health-edit]')) openHealth();
     if (ev.target.closest('#bodyAdd')) openBody(todayKey());
     const bd = ev.target.closest('[data-body]');
     if (bd) openBody(bd.dataset.body);
@@ -1937,7 +1905,7 @@
   }
   function paintA2hs() {
     const closed = localStorage.getItem('pintfit.a2hs.closed') === '1';
-    $('#a2hsBanner').hidden = isStandalone() || closed;
+    $('#a2hsBanner').hidden = isStandalone() || closed || !$('#guideBanner').hidden;
     $$('.a2hs-link').forEach((b) => { b.hidden = isStandalone(); });
     $('#a2hsState').textContent = isStandalone() ? 'ホーム画面から開いています' : '';
     $('#a2hsState').hidden = !isStandalone();
@@ -2158,8 +2126,9 @@
       return;
     }
 
-    let html = year ? '' : reviewHtml(S.statY, S.statM);
-    html += '<div class="stats-grid">'
+    const rv = year ? '' : reviewHtml(S.statY, S.statM);
+    let html = rv;
+    html += `<div class="stats-grid${rv ? ' joined' : ''}">`
       + `<div class="card stat"><span>総量</span><b>${fmtMl(ml)}</b><small>${cups}杯</small></div>`
       + `<div class="card stat"><span>純アルコール</span><b>${fmtG(g)}</b><small>ビール中瓶 約${Math.round(g / 20 * 10) / 10}本ぶん</small></div>`
       + `<div class="card stat"><span>1日あたり平均</span><b>${days ? fmtMl(ml / days) : '—'}</b><small>純アルコール ${days ? fmtG(g / days) : '—'}</small></div>`
@@ -2174,6 +2143,18 @@
       const months = Array.from({ length: 12 }, (_, i) => ({ label: `${i + 1}月`, v: 0 }));
       list.forEach((r) => { months[r._d.getMonth()].v += vol(r); });
       html += `<h2 class="sec-title">月ごとの総量</h2><div class="bars card">${barRows(months, fmtMl)}</div>`;
+    } else {
+      // この月の終わり（今月なら今日）までの8週間
+      const allMap = byDayMap(S.drinks);
+      const lastKey = addDays(endKey, -1) < todayKey() ? addDays(endKey, -1) : todayKey();
+      const ws0 = mondayOf(lastKey);
+      const weeks = [];
+      for (let i = 7; i >= 0; i--) {
+        const k = addDays(ws0, -7 * i);
+        weeks.push({ label: `${mdk(k)}〜`, v: rangeStats(allMap, k, addDays(k, 6)).g });
+      }
+      html += `<h2 class="sec-title">週ごとの純アルコール</h2><div class="bars card">${barRows(weeks, fmtG)}`
+        + `<p class="h-note small">上限 週${WEEK_GUIDE_G}g</p></div>`;
     }
 
     const kinds = new Map();
@@ -2649,7 +2630,7 @@
   }
   function renderWinList() {
     const box = $('#winList');
-    if (S.wins === false) { box.innerHTML = '<p class="wish-empty">Supabase で9回目の SQL を実行すると届きます</p>'; return; }
+    if (S.wins === false) { box.innerHTML = '<p class="wish-empty">Supabase で schema.sql の全文を実行すると届きます</p>'; return; }
     if (!S.wins || !S.wins.length) { box.innerHTML = '<p class="wish-empty">この1週間、勝った人はまだいません</p>'; return; }
     const seen = winSeen();
     box.innerHTML = '<p class="win-lead">ビール3L（純アルコール120g）に届いた人</p>' + S.wins.map((w) => {
@@ -2670,7 +2651,7 @@
     if (c === null) { box.innerHTML = ''; return; }
     if (c === false) {
       if (!S.isAdmin) { box.innerHTML = ''; return; }
-      box.innerHTML = '<h2 class="sec-title">みんなの今日</h2><p class="empty card">Supabase で9回目の SQL を実行すると見られます</p>';
+      box.innerHTML = '<h2 class="sec-title">みんなの今日</h2><p class="empty card">Supabase で schema.sql の全文を実行すると見られます</p>';
       return;
     }
     const wk = S.commWeek && Array.isArray(S.commWeek.days) ? S.commWeek : null;
@@ -2732,6 +2713,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2026-12-29-7', title: '画面の整理', body: ['健康タブを短くしました。体調と量の関係は1枚にまとめ、週ごとの量は集計タブに移しました', '性別・体重・休肝日の目標は、設定の「記録」から変えられます。健康タブのいちばん下からも開けます', '集計タブは自分の数字を先に出し、「みんなの今日」をいちばん下にしました', '記録の「軒数」は、お酒の下の「＋ はしご酒」から足す形にしました'] },
     { id: '2026-12-29-6', title: '使い方', body: ['設定の「使い方」に、Pintfit でできることをまとめました', 'それぞれの項目から、その画面へそのまま移れます'] },
     { id: '2026-12-29-5', title: '設定を見やすく', body: ['設定は、項目の一覧から選んで開く形にしました。左上の「‹ 設定」で一覧に戻ります', '通知のオン・オフは一覧でそのまま切り替えられます。受け取る内容と時間は「受け取る内容と時間」から選べます'] },
     { id: '2026-12-29-4', title: '水のリマインド', body: ['飲んでいる間、決まった間隔で「水を一杯どうぞ」と通知が届きます。その日ここまでの純アルコールも出ます', 'その日の最初の1杯から数えて、最後の記録から2時間たつと止まります', '設定の「通知」で、オン・オフと間隔（30〜90分）を選べます'] },
@@ -2958,12 +2940,14 @@
   function guideSeen() {
     try { localStorage.setItem(GUIDE_KEY, '1'); } catch (_) { /* なくてもよい */ }
     $('#guideBanner').hidden = true;
+    paintA2hs();
   }
   function paintGuideBanner() {
     let seen = false;
     try { seen = !!localStorage.getItem(GUIDE_KEY); } catch (_) { seen = true; }
     // 記録がまだ少ない人にだけ、小さく出す
     $('#guideBanner').hidden = seen || !S.loaded || S.drinks.length >= 5;
+    if (!$('#guideBanner').hidden) $('#a2hsBanner').hidden = true;
   }
   function renderGuide() {
     const go = (to, label) => `<button type="button" class="guide-go" data-guide-go="${to}">${label}<i aria-hidden="true">›</i></button>`;
@@ -3032,6 +3016,8 @@
     const favs = favKinds();
     $('#rowFav').textContent = favs.length ? favs.slice(0, 2).join('・') + (favs.length > 2 ? ` ほか${favs.length - 2}` : '') : 'なし';
     $('#rowHk').textContent = DEVICE !== 'ios' ? 'iPhone のみ' : hkOn() ? 'オン' : 'オフ';
+    const pp = prof();
+    $('#rowProf').textContent = [{ male: '男性', female: '女性' }[pp.sex], pp.weight_kg ? `${Number(pp.weight_kg)}kg` : ''].filter(Boolean).join('・') || '未設定';
     const nm = S.profile && S.profile.display_name;
     $('#rowPub').textContent = nm || '未設定';
     const ms = $('#mfaStatus').textContent;
@@ -3043,6 +3029,7 @@
     if (r) { setPage(r.dataset.setPage); return; }
     if (ev.target.closest('#setBack')) { setPage(null); return; }
     if (ev.target.closest('#adminRow')) $('#adminOpen').click();
+    if (ev.target.closest('#profRow')) openHealth();
   });
   function openSettings() {
     track('settings');
@@ -3062,7 +3049,6 @@
     $('#adminSec').hidden = !S.isAdmin;
     $('#adminRow').hidden = !S.isAdmin;
     paintHk();
-    paintIced();
     $('#pwNew').value = ''; $('#pwMsg').textContent = '';
     paintSetRows();
     showSheet('#settingsSheet');
@@ -3082,11 +3068,11 @@
   // 管理者メニュー：1つの欄の読み込みに失敗しても、ほかの欄は出す
   const adminFail = (e) => {
     const m = String((e && e.message) || '');
-    return `<p class="hint">${esc(/not_admin/.test(m) ? '管理者として確認できませんでした' : /1[1-4]回目/.test(m) ? m : msg(e))}</p>`;
+    return `<p class="hint">${esc(/not_admin/.test(m) ? '管理者として確認できませんでした' : /schema\.sql/.test(m) ? m : msg(e))}</p>`;
   };
   async function adminRpc(name, args) {
     const { data, error } = await sb.rpc(name, args || {});
-    if (error) throw (/Could not find the function/i.test(String(error.message)) ? new Error('Supabase で11回目の SQL を実行すると見られます') : error);
+    if (error) throw (/Could not find the function/i.test(String(error.message)) ? new Error('Supabase で schema.sql の全文を実行すると見られます') : error);
     return data || [];
   }
   function miniChart(rows, key, label, opts) {
@@ -3122,11 +3108,11 @@
     let a;
     try {
       const { data, error } = await sb.rpc('admin_analytics', { p_days: anaDays });
-      if (error) throw (/Could not find the function/i.test(String(error.message)) ? new Error('Supabase で15回目の SQL を実行すると見られます') : error);
+      if (error) throw (/Could not find the function/i.test(String(error.message)) ? new Error('Supabase で schema.sql の全文を実行すると見られます') : error);
       a = data || {};
     } catch (e) {
       const m = String((e && e.message) || '');
-      box.innerHTML = `<p class="hint">${esc(/15回目/.test(m) ? m : /not_admin/.test(m) ? '管理者として確認できませんでした' : msg(e))}</p>`;
+      box.innerHTML = `<p class="hint">${esc(/schema\.sql/.test(m) ? m : /not_admin/.test(m) ? '管理者として確認できませんでした' : msg(e))}</p>`;
       return;
     }
     const n = (v) => Number(v || 0).toLocaleString('ja-JP');
@@ -3218,7 +3204,7 @@
           : '<p class="empty card">ありません</p>';
       }).catch((e) => { cmts.innerHTML = adminFail(e); }),
       sb.from('announcements').select('*').order('created_at', { ascending: false }).limit(50).then(({ data, error }) => {
-        if (error) { ann.innerHTML = adminFail(isMissing(error) ? new Error('Supabase で11回目の SQL を実行すると使えます') : error); return; }
+        if (error) { ann.innerHTML = adminFail(isMissing(error) ? new Error('Supabase で schema.sql の全文を実行すると使えます') : error); return; }
         S.ann = data || [];
         ann.innerHTML = S.ann.length ? S.ann.map((a) => { const d = new Date(a.created_at);
           return `<div class="card admin-tier" data-ann-id="${esc(a.id)}"><div class="info"><b>${esc(a.title)}</b><small>${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${hm(d)}</small>`
@@ -3233,9 +3219,9 @@
             + (r.detail ? `<p>${esc(r.detail)}</p>` : '')
             + `<small>${d.getMonth() + 1}/${d.getDate()} ${hm(d)}・${esc(r.admin_email || '')}</small></div>`; }).join('') + '</div>'
           : '<p class="empty card">まだありません</p>';
-      }).catch((e) => { $('#adminLogs').innerHTML = /11回目/.test(String(e && e.message)) ? adminFail(new Error('Supabase で14回目の SQL を実行すると見られます')) : adminFail(e); }),
+      }).catch((e) => { $('#adminLogs').innerHTML = /schema\.sql/.test(String(e && e.message)) ? adminFail(new Error('Supabase で schema.sql の全文を実行すると見られます')) : adminFail(e); }),
       adminRpc('admin_setup_status').then((rows) => {
-        setup.innerHTML = rows.map((r) => `<div class="setup-row${r.ok ? ' ok' : ''}"><span>${Number(r.part)}回目</span><b>${esc(r.label)}</b><em>${r.ok ? '実行済み' : 'まだ'}</em></div>`).join('');
+        setup.innerHTML = rows.map((r) => `<div class="setup-row${r.ok ? ' ok' : ''}"><b>${esc(r.label)}</b><em>${r.ok ? '実行済み' : 'まだ'}</em></div>`).join('');
       }).catch((e) => { setup.innerHTML = adminFail(e); }),
     ]);
   }
@@ -3253,7 +3239,7 @@
         + '<button type="button" class="btn danger" data-del-user>退会させる</button></div>';
     };
     $('#adminUserCount').textContent = q ? `${rows.length} / ${adminUserRows.length}人` : `${adminUserRows.length}人`;
-    $('#adminUsers').innerHTML = (adminUserRows.length && !canAct ? '<p class="hint">Supabase で13回目の SQL を実行すると、利用を止める・退会させるができます</p>' : '')
+    $('#adminUsers').innerHTML = (adminUserRows.length && !canAct ? '<p class="hint">Supabase で schema.sql の全文を実行すると、利用を止める・退会させるができます</p>' : '')
       + (rows.length ? rows.slice(0, 300).map((r) => `<div class="card admin-user${r.suspended ? ' stopped' : ''}">`
       + `<div class="au-top"><b>${esc(r.email || '（メールなし）')}</b>${r.suspended ? '<em class="stop">停止中</em>' : ''}${r.is_admin ? '<em>管理者</em>' : ''}${r.mfa ? '<em class="mfa">二段階認証</em>' : ''}</div>`
       + (r.suspended && r.suspend_reason ? `<small class="au-reason">理由：${esc(r.suspend_reason)}</small>` : '')
@@ -3273,7 +3259,7 @@
       renderAdminUsers();
     } catch (e) {
       adminUserRows = []; $('#adminUserCount').textContent = '';
-      users.innerHTML = /11回目/.test(String(e && e.message)) ? adminFail(new Error('Supabase で12回目の SQL を実行すると見られます')) : adminFail(e);
+      users.innerHTML = /schema\.sql/.test(String(e && e.message)) ? adminFail(new Error('Supabase で schema.sql の全文を実行すると見られます')) : adminFail(e);
     }
   }
   $('#adminUsers').addEventListener('click', async (ev) => {
@@ -3303,7 +3289,7 @@
       if (name !== 'admin_unsuspend_user') { await loadPublicTiers(); S.commAt = 0; loadCommunity(false); }
     } catch (e) {
       const m = String((e && e.message) || '');
-      $('#adminMsg').textContent = /11回目/.test(m) ? 'Supabase で13回目の SQL を実行すると使えます' : msg(e);
+      $('#adminMsg').textContent = /schema\.sql/.test(m) ? 'Supabase で schema.sql の全文を実行すると使えます' : msg(e);
       b.disabled = false;
     }
   });
@@ -3911,32 +3897,6 @@
       rows.push([x.day, x.weight_kg, x.bp_high, x.bp_low, x.sleep_h, hv != null ? HANG[hv] : '']);
     });
     downloadCsv(`pintfit-body-${stamp()}.csv`, rows);
-  });
-
-  // ---------- ハイボール・サワーの量の直し（1回だけ） ----------
-  function icedTargets() {
-    return S.drinks.filter((r) => ICED_OLD[r.volume_ml] && (r.kind === 'ハイボール' || r.kind === 'サワー') && String(r.created_at || '') < ICED_SINCE);
-  }
-  function paintIced() {
-    const n = can('iced') && S.profile && !S.profile.iced_fixed_at ? icedTargets().length : 0;
-    $('#icedBox').hidden = !n;
-    $('#icedText').textContent = `ハイボール・サワー ${n}件が、氷を含めた量のままです。中ジョッキ 350→250ml、大ジョッキ 600→400ml のように直します（ロング缶 500ml はそのまま）`;
-  }
-  $('#icedFix').addEventListener('click', async () => {
-    const n = icedTargets().length;
-    if (!confirm(`ハイボール・サワー ${n}件の量を直しますか？\n直すのは1回だけです`)) return;
-    $('#icedFix').disabled = true;
-    try {
-      const { data, error } = await sb.rpc('fix_iced_volumes');
-      if (error) throw error;
-      toast(`${Number(data) || 0}件を直しました`);
-      await loadData();
-      paintIced();
-    } catch (e) {
-      toast(msg(e));
-    } finally {
-      $('#icedFix').disabled = false;
-    }
   });
 
   // ---------- パスワードの変更 ----------

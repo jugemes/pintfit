@@ -899,7 +899,7 @@ details.howto summary { font-weight: 700; cursor: pointer; min-height: 40px; dis
 .admin-actions.one { grid-template-columns: 1fr; }
 .ann-body { margin: 6px 0 0; font-size: 14px; line-height: 1.6; }
 .admin-setup { padding: 0 14px; }
-.setup-row { display: grid; grid-template-columns: 3.6em 1fr auto; align-items: center; gap: 8px; min-height: 44px; border-top: 1px solid var(--hair); font-size: 14px; }
+.setup-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; min-height: 44px; border-top: 1px solid var(--hair); font-size: 14px; }
 .setup-row:first-child { border-top: 0; }
 .setup-row span { color: var(--muted); font-weight: 700; }
 .setup-row em { font-style: normal; font-weight: 700; font-size: 13px; color: #c0392b; }
@@ -1084,3 +1084,16 @@ em.pending { font-style: normal; font-weight: 700; font-size: 11px; color: #fff;
 .guide-go + .guide-go { margin-top: 0; }
 .guide-go i { margin-left: auto; font-style: normal; font-size: 20px; line-height: 1; color: var(--muted); }
 .guide-go:active { background: var(--hair); }
+
+/* 整理：健康・集計・記録 */
+.cr-sum { margin: 2px 0 4px; font-size: 13px; color: var(--muted); }
+.h-foot { margin: 6px 2px 4px; text-align: center; }
+.h-foot .link-btn { font-size: 14px; }
+.inline-link { display: inline; min-height: 0; padding: 0; font-size: inherit; vertical-align: baseline; }
+.review.card:has(+ .stats-grid.joined) { margin-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.stats-grid.joined { margin-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; border-top: 1px solid var(--hair); }
+#commBox { margin-top: 26px; }
+.hop-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.hop-head b { font-size: 15px; }
+.hop-head .link-btn { font-size: 13px; color: var(--brick); }
+.hop-add { display: block; width: 100%; margin: 4px 0 10px; padding: 10px 0; text-align: left; font-size: 15px; }

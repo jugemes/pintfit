@@ -31,7 +31,7 @@
 <link rel="manifest" href="manifest.json?v=3">
 <link rel="icon" type="image/png" href="icons/icon-192.png?v=2">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
-<link rel="stylesheet" href="style.css?v=60">
+<link rel="stylesheet" href="style.css?v=61">
 </head>
 <body>
 
@@ -146,7 +146,6 @@
 
     <!-- 集計 -->
     <section id="tab-stats" class="tab" hidden>
-      <div id="commBox"></div>
       <div class="seg">
         <button type="button" class="seg-btn on" data-stat="month">月ごと</button>
         <button type="button" class="seg-btn" data-stat="year">年ごと</button>
@@ -157,6 +156,7 @@
         <button type="button" class="icon-btn" id="statNext" aria-label="次へ">›</button>
       </div>
       <div id="statBody"></div>
+      <div id="commBox"></div>
     </section>
 
     <!-- お店 -->
@@ -198,7 +198,6 @@
       <button type="button" class="link-btn" data-close>閉じる</button>
     </div>
     <label class="field"><span>日付</span><input type="date" id="dDate" required></label>
-    <div class="field" id="hopField"><span>軒数</span><div class="chips segbar" id="hopChips"></div></div>
     <div id="shopBlocks"></div>
     <datalist id="placeList"></datalist>
     <label class="field"><span>メモ</span><input type="text" id="dNote" maxlength="200" placeholder="銘柄など"></label>
@@ -313,6 +312,7 @@
     </div>
     <div class="set-group">
       <h5>記録</h5>
+<button type="button" class="set-row" id="profRow"><span>性別・体重・休肝日の目標</span><small id="rowProf"></small><i aria-hidden="true">›</i></button>
       <button type="button" class="set-row" data-set-page="fav"><span>よく飲むお酒</span><small id="rowFav"></small><i aria-hidden="true">›</i></button>
       <button type="button" class="set-row" data-set-page="hk"><span>ヘルスケア</span><small id="rowHk"></small><i aria-hidden="true">›</i></button>
       <button type="button" class="set-row" data-set-page="data"><span>CSV の書き出し・取り込み</span><i aria-hidden="true">›</i></button>
@@ -446,10 +446,6 @@
       </div>
       <button type="button" class="btn wide import-btn" id="csvImport">飲酒記録を CSV から取り込む</button>
       <input type="file" id="csvFile" accept=".csv,text/csv,text/plain" hidden>
-      <div id="icedBox" hidden>
-        <p class="hint" id="icedText"></p>
-        <button type="button" class="btn wide" id="icedFix">氷の分を引いた量に直す</button>
-      </div>
     </section>
 
     <section class="set-sec set-page guide" data-page="guide" id="guideBox"></section>
@@ -607,6 +603,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=1"></script>
-<script src="app.js?v=71"></script>
+<script src="app.js?v=72"></script>
 </body>
 </html>
