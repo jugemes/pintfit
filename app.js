@@ -942,6 +942,7 @@
   function renderAll() {
     if (!S.user) return;
     saveCache();
+    paintGuideBanner();
     if (S.tab === 'cal') renderCal();
     else if (S.tab === 'health') renderHealth();
     else if (S.tab === 'stats') renderStats();
@@ -2731,6 +2732,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2026-12-29-6', title: '使い方', body: ['設定の「使い方」に、Pintfit でできることをまとめました', 'それぞれの項目から、その画面へそのまま移れます'] },
     { id: '2026-12-29-5', title: '設定を見やすく', body: ['設定は、項目の一覧から選んで開く形にしました。左上の「‹ 設定」で一覧に戻ります', '通知のオン・オフは一覧でそのまま切り替えられます。受け取る内容と時間は「受け取る内容と時間」から選べます'] },
     { id: '2026-12-29-4', title: '水のリマインド', body: ['飲んでいる間、決まった間隔で「水を一杯どうぞ」と通知が届きます。その日ここまでの純アルコールも出ます', 'その日の最初の1杯から数えて、最後の記録から2時間たつと止まります', '設定の「通知」で、オン・オフと間隔（30〜90分）を選べます'] },
     { id: '2026-12-29-3', title: '体調と量の関係・みんなの前の週', body: ['健康タブで、量やお酒、飲み終わった時間ごとに、二日酔いになった日の割合が見られます。体調の記録が5日分たまると出ます', '「みんなの今日」で、‹ › を押すと前の週も見られます。曜日を押すと、その日の人数と平均が出ます'] },
@@ -2937,7 +2939,7 @@
       if (error) toast(msg(error));
     }, 700);
   });
-  const SET_TITLES = { fav: 'よく飲むお酒', push: '通知の内容と時間', invite: '友達に紹介', hk: 'ヘルスケア', pub: '表示名と公開', mfa: '二段階認証', passkey: 'パスキー', data: 'CSV の書き出し・取り込み', pw: 'パスワード' };
+  const SET_TITLES = { guide: '使い方', fav: 'よく飲むお酒', push: '通知の内容と時間', invite: '友達に紹介', hk: 'ヘルスケア', pub: '表示名と公開', mfa: '二段階認証', passkey: 'パスキー', data: 'CSV の書き出し・取り込み', pw: 'パスワード' };
   function setPage(key) {
     const sheet = $('#settingsSheet');
     const page = key && sheet.querySelector(`.set-page[data-page="${key}"]`);
@@ -2948,7 +2950,84 @@
     sheet.querySelector('.sheet').scrollTop = 0;
     if (!page) paintSetRows();
     else track('settings', key);
+    if (key === 'guide') { renderGuide(); guideSeen(); }
   }
+
+  // ---------- 使い方（できることの一覧。順に進める案内はしない） ----------
+  const GUIDE_KEY = 'pintfit.guideSeen';
+  function guideSeen() {
+    try { localStorage.setItem(GUIDE_KEY, '1'); } catch (_) { /* なくてもよい */ }
+    $('#guideBanner').hidden = true;
+  }
+  function paintGuideBanner() {
+    let seen = false;
+    try { seen = !!localStorage.getItem(GUIDE_KEY); } catch (_) { seen = true; }
+    // 記録がまだ少ない人にだけ、小さく出す
+    $('#guideBanner').hidden = seen || !S.loaded || S.drinks.length >= 5;
+  }
+  function renderGuide() {
+    const go = (to, label) => `<button type="button" class="guide-go" data-guide-go="${to}">${label}<i aria-hidden="true">›</i></button>`;
+    const sec = (title, items, link) => `<h5 class="guide-h">${title}</h5><div class="guide-card"><ul>${items.map((x) => `<li>${x}</li>`).join('')}</ul>${link || ''}</div>`;
+    const pushOk = !$('#pushGroup').hidden;
+    $('#guideBox').innerHTML = '<p class="hint guide-lead">飲んだ量を記録して、ふりかえるためのアプリです。できることを並べました。気になるところだけどうぞ</p>'
+      + sec('記録する', [
+        '「＋ 飲んだ」から、お酒と杯数を選ぶだけ。純アルコールの量は自動で出ます',
+        '1日は朝5時で区切ります。深夜に飲んだ分は前の日に入ります',
+        'その日の記録の「＋1」で、同じお酒をもう1杯',
+        'お店の名前は、前に行ったところから選べます',
+        '電波がない場所でも記録でき、つながったら送ります',
+      ], go('record', '記録する'))
+      + sec('カレンダー', [
+        'マスは純アルコール120g（ビール3L）でいっぱいになります',
+        '120g に届いた日は王冠の WIN。その日の画面で「勝利のひとこと」を入れられます',
+        '月が変わると、先月のふりかえりが上に出ます',
+      ], go('tab:cal', 'カレンダーを開く'))
+      + sec('健康', [
+        '今週の量と休肝日を、国の目安とくらべて見られます',
+        '体重を入れると、アルコールが抜ける時刻の目安が出ます',
+        '翌朝の体調を入れていくと、何gから二日酔いになりやすいかが見えてきます',
+        '体重・血圧・睡眠も記録できます',
+      ], go('tab:health', '健康を開く'))
+      + sec('集計', [
+        '月ごと・曜日ごと・時間帯ごとの量、よく飲むお酒と場所',
+        '月のふりかえりは「画像にする」で保存や共有ができます',
+        '「みんなの今日」で、ほかの人が今日どれくらい飲んでいるか（人数と平均だけ）',
+      ], go('tab:stats', '集計を開く'))
+      + sec('お店', [
+        '行ったお店に点をつけると、自分のティア表ができます。公開して見せることも',
+        '行きたいお店をメモしておけます',
+      ], go('tab:shops', 'お店を開く'))
+      + sec('みんなと', [
+        'WIN した人は「お知らせ」に出て、❤️ を送り合えます',
+        '名前を出すかどうかは自分で選べます。出さないときは「だれか」になります',
+      ], go('set:pub', '表示名と公開') + go('set:invite', '友達に紹介'))
+      + (pushOk ? sec('通知', [
+        '❤️ が届いたとき、飲んだ翌朝の体調、飲んでいる間の水のリマインドなど',
+        'どれを受け取るか、何時に届くかを選べます',
+      ], go('set:push', '通知を設定する')) : '')
+      + sec('あると便利', [
+        'よく飲むお酒を選ぶと、記録のときに上に出ます',
+        'ホーム画面に追加すると、アプリのように開けます',
+        'iPhone のヘルスケアに飲酒量を送れます',
+        '記録は CSV で書き出し・取り込みができます',
+      ], go('set:fav', 'よく飲むお酒') + go('a2hs', 'ホーム画面に追加') + go('set:hk', 'ヘルスケア') + go('set:data', 'CSV'));
+  }
+  $('#guideBox').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-guide-go]');
+    if (!b) return;
+    const to = b.dataset.guideGo;
+    track('guide_go', to);
+    if (to.startsWith('set:')) { setPage(to.slice(4)); return; }
+    if (to === 'a2hs') { openA2hs(); return; }
+    closeSheets();
+    const tab = to === 'record' ? 'cal' : to.slice(4);
+    const tb = $(`.tab-btn[data-tab="${tab}"]`);
+    if (tb && S.tab !== tab) tb.click();
+    window.scrollTo(0, 0);
+    if (to === 'record') $('#fab').click();
+  });
+  $('#guideOpen').addEventListener('click', () => { openSettings(); setPage('guide'); });
+  $('#guideClose').addEventListener('click', guideSeen);
   function paintSetRows() {
     const favs = favKinds();
     $('#rowFav').textContent = favs.length ? favs.slice(0, 2).join('・') + (favs.length > 2 ? ` ほか${favs.length - 2}` : '') : 'なし';

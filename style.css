@@ -1071,3 +1071,16 @@ em.pending { font-style: normal; font-weight: 700; font-size: 11px; color: #fff;
 .set-switch span { flex: 1; }
 .set-end { margin-top: 22px; }
 #pushQuick { border: 0 !important; border-radius: 0 !important; }
+
+/* 使い方 */
+#guideBanner { margin-bottom: 10px; }
+.guide-lead { margin: 2px 2px 4px; }
+.guide-h { margin: 18px 2px 6px; font-size: 13px; color: var(--muted); }
+.guide-card { background: var(--card); border: 1px solid var(--hair); border-radius: 12px; padding: 12px 14px 4px; }
+.guide-card ul { margin: 0; padding-left: 1.1em; }
+.guide-card li { font-size: 15px; line-height: 1.6; margin-bottom: 6px; }
+.guide-go { display: flex; align-items: center; width: calc(100% + 28px); margin: 6px -14px 0; min-height: 48px; padding: 0 14px;
+  border: 0; border-top: 1px solid var(--hair); background: none; font: inherit; font-size: 15px; font-weight: 700; color: var(--amber-deep); text-align: left; cursor: pointer; }
+.guide-go + .guide-go { margin-top: 0; }
+.guide-go i { margin-left: auto; font-style: normal; font-size: 20px; line-height: 1; color: var(--muted); }
+.guide-go:active { background: var(--hair); }
