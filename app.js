@@ -636,6 +636,183 @@
     });
   }
 
+
+  // ---------- 割り勘（お店ごとに払った人と参加した人から、だれがだれに渡すかを出す） ----------
+  const SPLIT_KEY = 'pintfit.split';
+  const yen = (n) => `${Math.round(n).toLocaleString('ja-JP')}円`;
+  let SP = null;
+  let spSeq = 0;
+  const spId = () => `m${Date.now().toString(36)}${(spSeq++).toString(36)}`;
+  function spLoad() {
+    try { SP = JSON.parse(localStorage.getItem(SPLIT_KEY)); } catch (_) { SP = null; }
+    if (!SP || !Array.isArray(SP.members) || !Array.isArray(SP.shops) || !SP.members.length) SP = spNew();
+  }
+  function spNew() {
+    const me = { id: 'me', name: '自分' };
+    return { members: [me], shops: [{ name: '', amount: '', payer: 'me', who: ['me'] }], unit: (SP && SP.unit) || 10 };
+  }
+  const spSave = () => { try { localStorage.setItem(SPLIT_KEY, JSON.stringify(SP)); } catch (_) { /* 保存できなくても計算はできる */ } };
+  const spName = (id) => { const m = SP.members.find((x) => x.id === id); return m ? m.name : '？'; };
+  const spAmt = (sh) => Number(String(sh.amount).replace(/[^\d]/g, '')) || 0;
+
+  function openSplit(day) {
+    spLoad();
+    // 日付から開いて、まだ何も入れていなければ、その日のお店を並べておく
+    if (day && !SP.shops.some(spAmt)) {
+      const places = [];
+      S.drinks.filter((r) => r._day === day).sort(byTime).forEach((r) => placesOf(r).forEach((p) => { if (!places.includes(p)) places.push(p); }));
+      if (places.length) {
+        const all = SP.members.map((m) => m.id);
+        SP.shops = places.slice(0, MAX_HOPS).map((p) => ({ name: p, amount: '', payer: 'me', who: all.slice() }));
+      }
+    }
+    renderSplit();
+    showSheet('#splitSheet');
+    track('split');
+  }
+
+  function renderSplit() {
+    const mem = SP.members;
+    const opts = (sel) => mem.map((m) => `<option value="${esc(m.id)}"${m.id === sel ? ' selected' : ''}>${esc(m.name)}</option>`).join('');
+    $('#spMembers').innerHTML = mem.map((m) => `<span class="sp-mem">${esc(m.name)}`
+      + (m.id === 'me' ? '' : `<button type="button" data-sp-del-mem="${esc(m.id)}" aria-label="${esc(m.name)}を外す">×</button>`) + '</span>').join('');
+    $('#spShops').innerHTML = SP.shops.map((sh, i) => `<div class="sp-shop" data-sp-shop="${i}">`
+      + `<div class="sp-shop-head"><b>${i + 1}軒目</b>${SP.shops.length > 1 ? '<button type="button" class="link-btn" data-sp-del-shop>このお店を消す</button>' : ''}</div>`
+      + '<div class="sp-row">'
+      + `<label class="field"><span>店名</span><input type="text" data-sp-f="name" value="${esc(sh.name)}" maxlength="40" placeholder="なくてもよい"></label>`
+      + `<label class="field sp-amt"><span>金額</span><input type="text" inputmode="numeric" data-sp-f="amount" value="${esc(sh.amount ? spAmt(sh).toLocaleString('ja-JP') : '')}" placeholder="0" autocomplete="off"></label>`
+      + '</div>'
+      + `<label class="field"><span>払った人</span><select data-sp-f="payer">${opts(sh.payer)}</select></label>`
+      + `<div class="field"><span>いた人</span><div class="chips sp-who">${mem.map((m) => `<button type="button" class="chip${sh.who.includes(m.id) ? ' on' : ''}" data-sp-who="${esc(m.id)}">${esc(m.name)}</button>`).join('')}</div></div>`
+      + '</div>').join('')
+      + (SP.shops.length < MAX_HOPS ? '<button type="button" class="link-btn hop-add" data-sp-add-shop>＋ 次のお店</button>' : '');
+    $$('[data-sp-unit]').forEach((b) => b.classList.toggle('on', Number(b.dataset.spUnit) === SP.unit));
+    renderSplitResult();
+  }
+
+  // 払った額 − 自分の分 を人ごとに出し、端数をそろえてから、多く払った人へ渡す形にまとめる
+  function splitCalc() {
+    const bal = new Map(SP.members.map((m) => [m.id, 0]));
+    const cost = new Map(SP.members.map((m) => [m.id, 0]));
+    let total = 0;
+    SP.shops.forEach((sh) => {
+      const a = spAmt(sh);
+      const who = sh.who.filter((id) => bal.has(id));
+      if (!a || !who.length || !bal.has(sh.payer)) return;
+      total += a;
+      bal.set(sh.payer, bal.get(sh.payer) + a);
+      who.forEach((id) => { bal.set(id, bal.get(id) - a / who.length); cost.set(id, cost.get(id) + a / who.length); });
+    });
+    const u = SP.unit;
+    const rows = [...bal.entries()].map(([id, b]) => ({ id, b, r: Math.round(b / u) * u }));
+    const gap = -rows.reduce((t, x) => t + x.r, 0);
+    if (gap && rows.length) rows.slice().sort((p, q) => Math.abs(q.b) - Math.abs(p.b))[0].r += gap;
+    const pay = rows.filter((x) => x.r < 0).map((x) => ({ id: x.id, v: -x.r })).sort((p, q) => q.v - p.v);
+    const get = rows.filter((x) => x.r > 0).map((x) => ({ id: x.id, v: x.r })).sort((p, q) => q.v - p.v);
+    const moves = [];
+    let i = 0, j = 0;
+    while (i < pay.length && j < get.length) {
+      const v = Math.min(pay[i].v, get[j].v);
+      if (v > 0) moves.push({ from: pay[i].id, to: get[j].id, v });
+      pay[i].v -= v; get[j].v -= v;
+      if (!pay[i].v) i++;
+      if (!get[j].v) j++;
+    }
+    return { total, cost, moves };
+  }
+
+  function renderSplitResult() {
+    const { total, cost, moves } = splitCalc();
+    const box = $('#spResult');
+    if (!total) { box.innerHTML = '<p class="hint">金額を入れると、ここに出ます</p>'; $('#spCopy').disabled = true; return; }
+    $('#spCopy').disabled = false;
+    if (SP.members.length < 2) { box.innerHTML = '<p class="hint">一緒に飲んだ人を足してください</p>'; return; }
+    box.innerHTML = '<h4>渡す金額</h4>'
+      + (moves.length
+        ? moves.map((m) => `<div class="sp-move"><span><b>${esc(spName(m.from))}</b><i aria-hidden="true">→</i><b>${esc(spName(m.to))}</b></span><em>${yen(m.v)}</em></div>`).join('')
+        : '<p class="hint">渡すお金はありません</p>')
+      + `<h4>ひとりずつの分<small>合計 ${yen(total)}</small></h4>`
+      + `<div class="sp-costs">${SP.members.map((m) => `<span>${esc(m.name)}<b>${yen(cost.get(m.id))}</b></span>`).join('')}</div>`;
+  }
+
+  function splitText() {
+    const { total, moves } = splitCalc();
+    const lines = [`割り勘（合計 ${yen(total)}）`];
+    SP.shops.forEach((sh, i) => {
+      const a = spAmt(sh); if (!a) return;
+      lines.push(`${i + 1}軒目${sh.name ? ' ' + sh.name : ''} ${yen(a)}　${spName(sh.payer)}が払った（${sh.who.length}人）`);
+    });
+    lines.push('');
+    if (moves.length) moves.forEach((m) => lines.push(`${spName(m.from)} → ${spName(m.to)}　${yen(m.v)}`));
+    else lines.push('渡すお金はありません');
+    return lines.join('\n');
+  }
+
+  $('#splitSheet').addEventListener('input', (ev) => {
+    const f = ev.target.dataset.spF; if (!f) return;
+    const sh = SP.shops[Number(ev.target.closest('[data-sp-shop]').dataset.spShop)];
+    if (f === 'amount') {
+      const n = String(ev.target.value).replace(/[^\d]/g, '').slice(0, 8);
+      sh.amount = n;
+      ev.target.value = n ? Number(n).toLocaleString('ja-JP') : '';
+    } else if (f === 'name') sh.name = ev.target.value;
+    spSave(); renderSplitResult();
+  });
+  $('#splitSheet').addEventListener('change', (ev) => {
+    if (ev.target.dataset.spF !== 'payer') return;
+    SP.shops[Number(ev.target.closest('[data-sp-shop]').dataset.spShop)].payer = ev.target.value;
+    spSave(); renderSplitResult();
+  });
+  function spAddMember() {
+    const inp = $('#spNewName');
+    const name = inp.value.trim().slice(0, 12);
+    if (!name) { inp.focus(); return; }
+    if (SP.members.some((m) => m.name === name)) { toast('同じ名前がいます'); return; }
+    const m = { id: spId(), name };
+    SP.members.push(m);
+    SP.shops.forEach((sh) => sh.who.push(m.id)); // 足した人は、どのお店にもいたことにしておく
+    inp.value = '';
+    spSave(); renderSplit(); inp.focus();
+  }
+  $('#spNewName').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); spAddMember(); } });
+  $('#splitSheet').addEventListener('click', (ev) => {
+    const t = ev.target;
+    if (t.closest('#spAddMem')) { spAddMember(); return; }
+    const dm = t.closest('[data-sp-del-mem]');
+    if (dm) {
+      const id = dm.dataset.spDelMem;
+      SP.members = SP.members.filter((m) => m.id !== id);
+      SP.shops.forEach((sh) => { sh.who = sh.who.filter((x) => x !== id); if (sh.payer === id) sh.payer = 'me'; });
+      spSave(); renderSplit(); return;
+    }
+    const w = t.closest('[data-sp-who]');
+    if (w) {
+      const sh = SP.shops[Number(w.closest('[data-sp-shop]').dataset.spShop)];
+      const id = w.dataset.spWho;
+      sh.who = sh.who.includes(id) ? sh.who.filter((x) => x !== id) : sh.who.concat(id);
+      w.classList.toggle('on', sh.who.includes(id));
+      spSave(); renderSplitResult(); return;
+    }
+    if (t.closest('[data-sp-add-shop]')) {
+      const last = SP.shops[SP.shops.length - 1];
+      SP.shops.push({ name: '', amount: '', payer: last ? last.payer : 'me', who: last ? last.who.slice() : SP.members.map((m) => m.id) });
+      spSave(); renderSplit();
+      const el = $$('#spShops .sp-shop').pop(); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      return;
+    }
+    const ds = t.closest('[data-sp-del-shop]');
+    if (ds) { SP.shops.splice(Number(ds.closest('[data-sp-shop]').dataset.spShop), 1); spSave(); renderSplit(); return; }
+    const un = t.closest('[data-sp-unit]');
+    if (un) { SP.unit = Number(un.dataset.spUnit); spSave(); renderSplit(); return; }
+    if (t.closest('#spClear')) {
+      if (!confirm('入れた内容を消して、はじめからにしますか？')) return;
+      SP = spNew(); spSave(); renderSplit(); return;
+    }
+    if (t.closest('#spCopy')) {
+      navigator.clipboard.writeText(splitText()).then(() => toast('コピーしました'), () => toast('コピーできませんでした'));
+    }
+  });
+
   // ---------- ズームを止める（iPhone は viewport の指定だけでは止まらない） ----------
   ['gesturestart', 'gesturechange', 'gestureend'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault(), { passive: false }));
   // 2本指で触ったときも、拡大しない
@@ -1055,6 +1232,7 @@
         + '</div>').join('');
     }
     html += `<button type="button" class="add-day" id="addForDay">＋ この日に記録</button>`;
+    if (v) html += '<button type="button" class="link-btn split-link" data-split-day>割り勘を計算する</button>';
     $('#dayPanel').innerHTML = html;
   }
   function winCmtHtml(day) {
@@ -1071,6 +1249,7 @@
     const e = ev.target.closest('[data-drink]');
     if (e) { const r = S.drinks.find((x) => x.id === e.dataset.drink); if (r) openDrink(r); return; }
     if (ev.target.closest('#addForDay')) openDrink(null, S.sel);
+    if (ev.target.closest('[data-split-day]')) openSplit(S.sel);
   });
 
   // 同じお酒をもう1杯：その記録の杯数を 1 増やす
@@ -2760,6 +2939,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2026-12-29-9', title: '割り勘', body: ['お店ごとに金額・払った人・いた人を入れると、だれがだれにいくら渡すかが出ます', 'その日の画面のいちばん下の「割り勘を計算する」か、設定の「割り勘」から開けます', '途中の店だけ来た人や先に帰った人は、そのお店の「いた人」から外します', '結果はコピーして LINE などに貼れます'] },
     { id: '2026-12-29-8', title: 'みんなの行きたいお店', body: ['お店タブのいちばん下に、みんなが行きたいお店を多い順に出しました', '「＋ 行きたい」で、自分の行きたいお店に足せます', 'だれが入れたかとメモは出ず、人数だけが出ます', '出したくないときは、設定の「表示名と公開」で外せます'] },
     { id: '2026-12-29-7', title: '画面の整理', body: ['健康タブの体調と量の関係を1枚にまとめ、週ごとの量は集計タブに移しました', '性別・体重・休肝日の目標は、設定の「記録」か健康タブのいちばん下から変えられます', '集計タブは自分の数字を先に出し、「みんなの今日」をいちばん下にしました', '記録の「軒数」は、お酒の下の「＋ はしご酒」から足す形にしました'] },
     { id: '2026-12-29-6', title: '使い方', body: ['設定の「使い方」に、Pintfit でできることをまとめました', 'それぞれの項目から、その画面へそのまま移れます'] },
@@ -3043,7 +3223,8 @@
         'ホーム画面に追加すると、アプリのように開けます',
         'iPhone のヘルスケアに飲酒量を送れます',
         '記録は CSV で書き出し・取り込みができます',
-      ], go('set:fav', 'よく飲むお酒') + go('a2hs', 'ホーム画面に追加') + go('set:hk', 'ヘルスケア') + go('set:data', 'CSV'));
+        '飲み会のあと、お店ごとに払った人を入れると、だれがだれにいくら渡すかが出ます',
+      ], go('split', '割り勘') + go('set:fav', 'よく飲むお酒') + go('a2hs', 'ホーム画面に追加') + go('set:hk', 'ヘルスケア') + go('set:data', 'CSV'));
   }
   $('#guideBox').addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-guide-go]');
@@ -3052,6 +3233,7 @@
     track('guide_go', to);
     if (to.startsWith('set:')) { setPage(to.slice(4)); return; }
     if (to === 'a2hs') { openA2hs(); return; }
+    if (to === 'split') { closeSheets(); openSplit(null); return; }
     closeSheets();
     const tab = to === 'record' ? 'cal' : to.slice(4);
     const tb = $(`.tab-btn[data-tab="${tab}"]`);
@@ -3079,6 +3261,7 @@
     if (ev.target.closest('#setBack')) { setPage(null); return; }
     if (ev.target.closest('#adminRow')) $('#adminOpen').click();
     if (ev.target.closest('#profRow')) openHealth();
+    if (ev.target.closest('#splitRow')) openSplit(null);
   });
   function openSettings() {
     track('settings');
@@ -3145,7 +3328,7 @@
   });
   // ---------- 分析 ----------
   const FEATURE_NAMES = {
-    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', wish: '行きたいお店', win_comment: '勝利のひとこと',
+    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', wish: '行きたいお店', win_comment: '勝利のひとこと', split: '割り勘',
     body: '体の記録', review_img: 'ふりかえりの画像', csv_export: 'CSV 書き出し', csv_import: 'CSV 取り込み', news: 'お知らせを見る',
     settings: '設定を開く', fav_kinds: 'よく飲むお酒', theme: '見た目を変える',
   };

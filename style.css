@@ -1111,3 +1111,32 @@ em.pending { font-style: normal; font-weight: 700; font-size: 11px; color: #fff;
 .cw-add { flex: none; min-height: 34px; padding: 0 12px; border: 1px solid var(--amber); border-radius: 999px; background: transparent; color: var(--amber-deep); font-size: 13px; font-weight: 700; }
 .cw-add:disabled { opacity: .5; }
 .cw-tag { flex: none; font-size: 12px; color: var(--muted); }
+
+/* 割り勘 */
+.sp-members { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.sp-mem { display: inline-flex; align-items: center; gap: 2px; min-height: 34px; padding: 0 4px 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); font-weight: 600; font-size: 14px; }
+.sp-mem:not(:has(button)) { padding-right: 12px; }
+.sp-mem button { width: 28px; height: 28px; border: 0; background: transparent; color: var(--muted); font-size: 16px; }
+.sp-add { display: flex; gap: 8px; }
+.sp-add input { flex: 1; min-width: 0; }
+.sp-add .btn { flex: none; min-height: 48px; padding: 0 18px; }
+.sp-shop { padding: 12px 0 4px; border-top: 1px solid var(--hair); }
+.sp-shop-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.sp-shop-head b { font-size: 15px; }
+.sp-shop-head .link-btn { font-size: 13px; color: var(--brick); }
+.sp-row { display: grid; grid-template-columns: 1fr 120px; gap: 8px; }
+.sp-amt input { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
+.sp-who .chip { min-height: 36px; }
+.sp-result { margin: 6px 0 12px; padding: 12px 14px; }
+.sp-result h4 { display: flex; justify-content: space-between; align-items: baseline; margin: 4px 0 6px; font-size: 14px; }
+.sp-result h4 small { font-weight: 400; color: var(--muted); font-size: 12px; }
+.sp-result h4 + .sp-move, .sp-move + .sp-move { border-top: 1px solid var(--hair); }
+.sp-move { display: flex; justify-content: space-between; align-items: center; padding: 9px 0; font-size: 15px; }
+.sp-move i { margin: 0 8px; font-style: normal; color: var(--muted); }
+.sp-move em { font-style: normal; font-weight: 800; font-size: 17px; font-variant-numeric: tabular-nums; }
+.sp-costs { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 4px; font-size: 13px; color: var(--muted); }
+.sp-costs b { margin-left: 6px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.sp-result .hint { margin: 4px 0; }
+.split-link { display: block; margin: 10px auto 0; font-size: 14px; }
+.sp-shop select { width: 100%; min-height: 48px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); font-size: 16px; font-weight: 700; }
+.sp-shop select:focus { outline: 2px solid var(--amber); outline-offset: 0; border-color: var(--amber); }
