@@ -2,7 +2,7 @@
   'use strict';
 
   // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
-  const APP_V = '83';
+  const APP_V = '84';
   const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
   if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
 
@@ -625,6 +625,8 @@
     if (o.kind === 'cond') {
       $('[data-tab="health"]').click();
       setTimeout(() => { const el = $('#tab-health .cond-chips'); if (el) el.scrollIntoView({ block: 'center' }); }, 80);
+    } else if (o.kind === 'voice') {
+      restoreVoiceForm();
     } else if (o.kind === 'review' && /^\d{4}-\d{2}$/.test(o.m)) {
       const [y, m1] = o.m.split('-').map(Number);
       const m = m1 - 1; // アプリの中では 1月 = 0
@@ -850,6 +852,32 @@
     } catch (_) { return false; }
   }
   let voiceRec = null;
+  let srInst = null;
+  function reconnectMic() {
+    track('voice_reconnect');
+    try {
+      sessionStorage.setItem('pintfit.voiceForm', JSON.stringify({
+        form: S.form, date: $('#dDate').value, note: $('#dNote').value, text: $('#voiceText').value,
+      }));
+    } catch (_) { /* 残せなくても読み直す */ }
+    location.replace(`${location.pathname}?open=voice`);
+  }
+  function restoreVoiceForm() {
+    let v = null;
+    try { v = JSON.parse(sessionStorage.getItem('pintfit.voiceForm') || 'null'); sessionStorage.removeItem('pintfit.voiceForm'); } catch (_) { v = null; }
+    openDrink(null, v && v.date);
+    if (v && v.form && Array.isArray(v.form.shops)) {
+      S.form = v.form;
+      $('#dDate').value = v.date || $('#dDate').value;
+      $('#dNote').value = v.note || '';
+      $('#voiceText').value = v.text || '';
+      renderForm();
+    }
+    $('#voiceBox').hidden = false;
+    $('#voiceMic').hidden = !SR;
+    $('#voiceMic').classList.add('ready');
+    $('#voiceHint').textContent = 'つなぎ直しました、マイクを押して話してください';
+  }
   function stopVoice() { if (voiceRec) { voiceRec.byUser = true; voiceRec.stop(); } }
   function voiceListen(attempt) {
     const hint = $('#voiceHint');
@@ -858,16 +886,21 @@
     if (voiceRec) { stopVoice(); return; }
     if (!SR) { useKeyboardMic(); return; }
     $('#voiceMic').classList.remove('ready');
+    // iPhone は聞き取りを作り直すと 2 回目からマイクを取れないので、1 つを使い回す
     try {
-      voiceRec = new SR();
-    } catch (_) { voiceRec = null; useKeyboardMic(); return; }
-    voiceRec.lang = 'ja-JP';
-    voiceRec.interimResults = true;
-    voiceRec.continuous = false;
-    voiceRec.maxAlternatives = 5;
+      if (!srInst) {
+        srInst = new SR();
+        srInst.lang = 'ja-JP';
+        srInst.interimResults = true;
+        srInst.continuous = false;
+        srInst.maxAlternatives = 5;
+      }
+    } catch (_) { srInst = null; useKeyboardMic(); return; }
+    voiceRec = srInst;
+    voiceRec.byUser = false;
     fillPlaceList();
     const before = $('#voiceText').value.trim();
-    let finalText = '', lastText = '', timer = 0, retry = false;
+    let finalText = '', lastText = '', timer = 0, retry = false, stuck = false;
     const rec = voiceRec;
     // 話し終わっても止まらない端末があるので、黙ったら止める（何も聞こえなければ 8 秒で止める）
     const arm = (ms) => { clearTimeout(timer); timer = setTimeout(stopVoice, ms); };
@@ -893,6 +926,7 @@
       track('voice_err', `${ev.error}${tries ? `#${tries}` : ''}`);
       // iPhone はマイクの準備が間に合わずに止まることがあるので、何も聞こえていなければ自動でやり直す
       if (/aborted|audio-capture|network/.test(ev.error) && !rec.byUser && !finalText && !lastText && tries < 2) { retry = true; return; }
+      if (/aborted|audio-capture/.test(ev.error) && !rec.byUser && !finalText && !lastText) stuck = true;
       if (/not-allowed|service-not-allowed/.test(ev.error)) { micReady = false; useKeyboardMic('マイクが使えませんでした。'); }
       else if (ev.error !== 'aborted') hint.textContent = '聞き取れませんでした。もう一度マイクを押すか、下の欄を押してキーボードのマイクで話してください';
     };
@@ -902,6 +936,12 @@
       btn.classList.remove('on');
       btn.setAttribute('aria-label', '話す');
       if (retry) { setTimeout(() => { if (!$('#voiceBox').hidden && !voiceRec) voiceListen(tries + 1); }, 600); return; }
+      // それでもマイクを取れないときは、入れたものを残したまま読み直してつなぎ直す
+      if (stuck) {
+        hint.innerHTML = 'マイクをつかめませんでした（iPhone で続けて使うと起きます）<br><button type="button" class="btn voice-reconnect" id="voiceReconnect">マイクをつなぎ直す</button>　入れたものは残ります';
+        $('#voiceReconnect').addEventListener('click', reconnectMic);
+        return;
+      }
       // 確定しないまま終わる端末もあるので、途中までの文字も使う
       if (finalText || lastText) applyVoice();
       else if (/聞いています/.test(hint.textContent)) useKeyboardMic('聞き取れませんでした。');
@@ -3644,7 +3684,7 @@
   });
   // ---------- 分析 ----------
   const FEATURE_NAMES = {
-    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', wish: '行きたいお店', win_comment: '勝利のひとこと', split: '割り勘', voice: '話して入力', voice_err: '話して入力（聞き取れず）',
+    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', wish: '行きたいお店', win_comment: '勝利のひとこと', split: '割り勘', voice: '話して入力', voice_err: '話して入力（聞き取れず）', voice_reconnect: '話して入力（つなぎ直し）',
     body: '体の記録', review_img: 'ふりかえりの画像', csv_export: 'CSV 書き出し', csv_import: 'CSV 取り込み', news: 'お知らせを見る',
     settings: '設定を開く', fav_kinds: 'よく飲むお酒', theme: '見た目を変える',
   };
