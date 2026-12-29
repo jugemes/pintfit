@@ -1,6 +1,11 @@
 (() => {
   'use strict';
 
+  // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
+  const APP_V = '77';
+  const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
+  if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
+
   const cfg = window.PINTFIT_CONFIG;
   // パスキーは Supabase ではまだベータ。古い版では明示的にオンにする必要があったので、念のため指定しておく
   const sb = window.supabase.createClient(cfg.url, cfg.key, { auth: { experimental: { passkey: true } } });
@@ -396,6 +401,10 @@
       renderAll();
       loadData();
       track('open');
+      try {
+        const le = localStorage.getItem('pintfit.lastError');
+        if (le) { track('error', le); localStorage.removeItem('pintfit.lastError'); }
+      } catch (_) { /* なくてもよい */ }
     }
   }
 
@@ -4218,5 +4227,20 @@
   });
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeSheets(); });
 
+  // ロゴ：ページを読み直さず、今日のカレンダーに戻って記録を取り直す
+  $('#homeBtn').addEventListener('click', (ev) => {
+    ev.preventDefault();
+    if (!S.user) { location.href = './'; return; }
+    closeSheets();
+    const t = parseYmd(todayKey());
+    S.calY = t.getFullYear(); S.calM = t.getMonth(); S.sel = todayKey();
+    if (S.tab !== 'cal') $('.tab-btn[data-tab="cal"]').click(); else { renderAll(); window.scrollTo(0, 0); }
+    loadData();
+    loadCommunity(true);
+    flushOutbox(false);
+  });
+
+  window.__pfReady = true;
+  if (/[?&]r=\d+/.test(location.search)) history.replaceState(null, '', location.pathname);
   if (PUBLIC_TOKEN) showPublic();
 })();

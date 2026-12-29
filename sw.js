@@ -1,6 +1,6 @@
 // 電波がなくても Pintfit を開けるように、画面のファイルを端末に残す
 // 記録のデータ（Supabase）はここでは扱わない
-const CACHE = 'pintfit-v1';
+const CACHE = 'pintfit-v2';
 const WAIT_MS = 4000;
 
 self.addEventListener('install', (e) => {
@@ -73,7 +73,8 @@ self.addEventListener('fetch', (e) => {
   // 画面そのもの：まず新しいものを取りに行き、だめなら（または遅ければ）残しておいたもの
   if (req.mode === 'navigate') {
     e.respondWith((async () => {
-      const net = fetch(req).then((res) => { if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put('./', copy)); } return res; });
+      // 画面はブラウザの控えを使わず、毎回新しいかを確かめる（古い画面と新しいプログラムが組み合わさらないように）
+      const net = fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then((res) => { if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put('./', copy)); } return res; });
       const slow = new Promise((r) => setTimeout(r, WAIT_MS));
       try {
         const first = await Promise.race([net, slow.then(() => null)]);
@@ -99,5 +100,5 @@ self.addEventListener('fetch', (e) => {
   }
 
   // CSS・JS・アイコン：?v= で版が変わるので、残しておいたものを先に使う
-  e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => { put(req, res); return res; })));
+  e.respondWith(caches.match(req).then((hit) => hit || fetch(req, { cache: 'no-cache' }).then((res) => { put(req, res); return res; })));
 });

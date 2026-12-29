@@ -1140,3 +1140,7 @@ em.pending { font-style: normal; font-weight: 700; font-size: 11px; color: #fff;
 .split-link { display: block; margin: 10px auto 0; font-size: 14px; }
 .sp-shop select { width: 100%; min-height: 48px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); font-size: 16px; font-weight: 700; }
 .sp-shop select:focus { outline: 2px solid var(--amber); outline-offset: 0; border-color: var(--amber); }
+
+/* 読み込みに失敗したとき */
+.boot-fail { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; background: var(--bg, #f4ede2); color: var(--ink, #2a1a10); text-align: center; font-weight: 700; }
+.boot-fail .btn { min-width: 180px; }
