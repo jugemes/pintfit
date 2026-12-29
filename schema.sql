@@ -2182,3 +2182,206 @@ end;
 $$;
 revoke all on function public.admin_setup_status() from public, anon;
 grant execute on function public.admin_setup_status() to authenticated;
+
+-- =========================================================
+-- 追加（21回目）：通知の1行目を、アプリ名ではなく中身の見出しにする
+-- （iPhone は2行目に「from Pintfit」と出すため、1行目の「Pintfit」が重なっていた）
+-- ここから下も、何度実行してもエラーになりません
+-- =========================================================
+
+create or replace function public.push_targets(p_kind text, p_actor uuid, p_ref text)
+returns table (endpoint text, p256dh text, auth text, title text, body text, url text, tag text)
+language plpgsql security definer set search_path = ''
+as $$
+#variable_conflict use_column
+declare
+  v_owner uuid; v_day date; v_name text; v_title text; v_body text; v_n integer;
+begin
+  if p_actor is null or exists (select 1 from public.suspended_users s where s.user_id = p_actor) then return; end if;
+  -- 名前を出している人だけ、名前を使う
+  select nullif(trim(p.display_name), '') into v_name
+    from public.profiles p where p.user_id = p_actor and coalesce(p.win_public, false);
+
+  if p_kind = 'test' then
+    -- 試しに送る：自分の端末だけ。10秒に1回まで
+    if exists (select 1 from public.push_sent s where s.kind = 'test' and s.ref = p_actor::text and s.at > now() - interval '10 seconds') then return; end if;
+    insert into public.push_sent (kind, ref, user_id) values ('test', p_actor::text, p_actor)
+      on conflict (kind, ref) do update set at = now();
+    return query select s.endpoint, s.p256dh, s.auth, '試しの通知'::text, 'この端末に通知が届いています'::text, './'::text, 'test'::text
+      from public.push_subs s where s.user_id = p_actor;
+
+  elsif p_kind = 'like' then
+    -- ❤️：押した記録があるときだけ、WIN の本人に。同じ人からの同じ WIN には一度だけ
+    select x.user_id, x.day into v_owner, v_day
+      from (
+        select dr.user_id, ((dr.drunk_at at time zone 'Asia/Tokyo') - interval '5 hours')::date as day,
+               sum(dr.volume_ml * dr.cups * dr.abv / 100.0 * 0.8) as g
+          from public.drinks dr
+         where dr.drunk_at >= now() - interval '8 days'
+         group by 1, 2
+      ) x
+     where x.g >= 119.999 and md5(x.user_id::text || ':' || x.day::text) = p_ref
+     limit 1;
+    if v_owner is null or v_owner = p_actor then return; end if;
+    if not exists (select 1 from public.win_likes l where l.win_user = v_owner and l.day = v_day and l.liker = p_actor) then return; end if;
+    insert into public.push_sent (kind, ref, user_id) values ('like', v_owner::text || ':' || v_day::text || ':' || p_actor::text, p_actor)
+      on conflict (kind, ref) do nothing;
+    get diagnostics v_n = row_count;
+    if v_n = 0 then return; end if;
+    return query select s.endpoint, s.p256dh, s.auth, '自分の WIN に ❤️'::text,
+        (case when v_name is not null then v_name || 'さんから届きました' else 'だれかから届きました' end)::text,
+        './?open=win'::text, ('like-' || v_day::text)::text
+      from public.push_subs s where s.user_id = v_owner and s.like_on;
+
+  elsif p_kind = 'win' then
+    -- 勝った人：その日の量が本当に 120g を超えていて、昨日か今日のときだけ。1人1日一度
+    begin v_day := p_ref::date; exception when others then return; end;
+    if v_day < ((now() at time zone 'Asia/Tokyo') - interval '5 hours')::date - 1 then return; end if;
+    if coalesce((select sum(dr.volume_ml * dr.cups * dr.abv / 100.0 * 0.8) from public.drinks dr
+                  where dr.user_id = p_actor and ((dr.drunk_at at time zone 'Asia/Tokyo') - interval '5 hours')::date = v_day), 0) < 119.999 then return; end if;
+    insert into public.push_sent (kind, ref, user_id) values ('win', p_actor::text || ':' || v_day::text, p_actor)
+      on conflict (kind, ref) do nothing;
+    get diagnostics v_n = row_count;
+    if v_n = 0 then return; end if;
+    return query select s.endpoint, s.p256dh, s.auth, '勝った人がいます'::text,
+        (case when v_name is not null then v_name || 'さんが自分との戦いに勝利' else 'だれかが自分との戦いに勝ちました' end)::text,
+        './?open=win'::text, 'win'::text
+      from public.push_subs s
+     where s.win_on and s.user_id <> p_actor
+       and not exists (select 1 from public.suspended_users su where su.user_id = s.user_id);
+
+  elsif p_kind = 'ann' then
+    -- お知らせ：管理者が出したものを、一度だけ
+    if not exists (select 1 from public.admins a where a.user_id = p_actor) then return; end if;
+    select a.title, a.body into v_title, v_body from public.announcements a where a.id::text = p_ref and a.created_at > now() - interval '1 day';
+    if v_title is null then return; end if;
+    insert into public.push_sent (kind, ref, user_id) values ('ann', p_ref, p_actor) on conflict (kind, ref) do nothing;
+    get diagnostics v_n = row_count;
+    if v_n = 0 then return; end if;
+    return query select s.endpoint, s.p256dh, s.auth, v_title, left(v_body, 120), './?open=news'::text, ('ann-' || p_ref)::text
+      from public.push_subs s
+     where s.ann_on and not exists (select 1 from public.suspended_users su where su.user_id = s.user_id);
+  end if;
+  -- 古い控えは消す
+  delete from public.push_sent ps where ps.at < now() - interval '30 days';
+end;
+$$;
+revoke all on function public.push_targets(text, uuid, text) from public, anon, authenticated;
+grant execute on function public.push_targets(text, uuid, text) to service_role;
+
+create or replace function public.push_due(p_now timestamptz default now())
+returns table (endpoint text, p256dh text, auth text, title text, body text, url text, tag text)
+language plpgsql security definer set search_path = ''
+as $$
+#variable_conflict use_column
+declare
+  v_local timestamp := p_now at time zone 'Asia/Tokyo';
+  v_dday  date;
+  v_min   integer;
+begin
+  v_dday := (v_local - interval '5 hours')::date;
+  v_min := floor(extract(epoch from (v_local - (v_dday + time '05:00'))) / 60);
+  delete from public.push_sent ps where ps.at < p_now - interval '30 days';
+  return query
+  with prefs as (
+    select distinct on (s.user_id) s.user_id, s.morning_on, s.night_on, s.month_on, s.water_on, s.water_min,
+           ((extract(epoch from (s.morning_at - time '05:00')) / 60)::integer + 1440) % 1440 as m_off,
+           ((extract(epoch from (s.night_at - time '05:00')) / 60)::integer + 1440) % 1440 as n_off
+      from public.push_subs s
+     where not exists (select 1 from public.suspended_users su where su.user_id = s.user_id)
+     order by s.user_id, s.created_at
+  ),
+  day_g as (
+    select dr.user_id, ((dr.drunk_at at time zone 'Asia/Tokyo') - interval '5 hours')::date as day,
+           sum(dr.volume_ml * dr.cups * dr.abv / 100.0 * 0.8) as g
+      from public.drinks dr
+     where dr.drunk_at >= p_now - interval '40 days' and dr.user_id in (select p.user_id from prefs p)
+     group by 1, 2
+  ),
+  sess as (
+    select dr.user_id, min(dr.drunk_at) as first_at, max(dr.drunk_at) as last_at,
+           sum(dr.volume_ml * dr.cups * dr.abv / 100.0 * 0.8) as g
+      from public.drinks dr
+     where dr.drunk_at >= ((v_dday + time '05:00') at time zone 'Asia/Tokyo') and dr.drunk_at <= p_now
+       and dr.abv > 0 and dr.user_id in (select p.user_id from prefs p where p.water_on)
+     group by 1
+  ),
+  cand as (
+    select p.user_id, 'morning'::text as kind, (v_dday - 1)::text as ref_day,
+           '今朝の体調はどうですか'::text as ttl,
+           ('昨日は純アルコール ' || round(g.g)::text || 'g でした。押すと体調を記録できます')::text as msg,
+           ('./?open=cond&day=' || (v_dday - 1)::text)::text as link
+      from prefs p join day_g g on g.user_id = p.user_id and g.day = v_dday - 1 and g.g > 0
+     where p.morning_on and v_min >= p.m_off and v_min < p.m_off + 180
+       and not exists (select 1 from public.day_conditions c where c.user_id = p.user_id and c.day = v_dday - 1)
+    union all
+    select p.user_id, 'night', v_dday::text,
+           '今日はまだ記録がありません', '飲んでいなければ、このまま休肝日です', './?open=night'
+      from prefs p
+     where p.night_on and v_min >= p.n_off and v_min < p.n_off + 180
+       and not exists (select 1 from day_g g where g.user_id = p.user_id and g.day = v_dday)
+    union all
+    select p.user_id, 'month', to_char(v_dday - 1, 'YYYY-MM'),
+           extract(month from v_dday - 1)::integer || '月のふりかえり', 'できました。押すと見られます', './?open=review&m=' || to_char(v_dday - 1, 'YYYY-MM')
+      from prefs p
+     where p.month_on and extract(day from v_dday) = 1 and v_min >= p.m_off and v_min < p.m_off + 180
+       and exists (select 1 from day_g g where g.user_id = p.user_id and g.day >= date_trunc('month', v_dday - 1)::date and g.day < v_dday)
+    union all
+    select p.user_id, 'water', v_dday::text || ':' || floor(extract(epoch from (p_now - x.first_at)) / 60 / p.water_min)::integer::text,
+           '水を一杯どうぞ', ('今日はここまで純アルコール ' || round(x.g)::text || 'g')::text, './'
+      from prefs p join sess x on x.user_id = p.user_id
+     where p.water_on and x.last_at >= p_now - interval '2 hours'
+       and extract(epoch from (p_now - x.first_at)) / 60 >= p.water_min
+  ),
+  ins as (
+    insert into public.push_sent (kind, ref, user_id)
+    select c.kind, c.user_id::text || ':' || c.ref_day, c.user_id from cand c
+    on conflict (kind, ref) do nothing
+    returning push_sent.kind, push_sent.user_id
+  )
+  select s.endpoint, s.p256dh, s.auth, c.ttl, c.msg, c.link, (c.kind || '-' || c.ref_day)::text
+    from ins i
+    join cand c on c.kind = i.kind and c.user_id = i.user_id
+    join public.push_subs s on s.user_id = i.user_id;
+end;
+$$;
+revoke all on function public.push_due(timestamptz) from public, anon, authenticated;
+grant execute on function public.push_due(timestamptz) to service_role;
+
+-- SQL の準備状況に 21回目を足す
+create or replace function public.admin_setup_status()
+returns table (part integer, label text, ok boolean)
+language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  return query
+  select v.part, v.label, v.ok from (values
+    (1,  '記録とお店',                 to_regclass('public.drinks') is not null and to_regclass('public.shops') is not null),
+    (2,  '評価の履歴・公開ティア表',   to_regclass('public.shop_reviews') is not null and to_regclass('public.profiles') is not null),
+    (3,  '管理者メニュー',             to_regprocedure('public.admin_stats()') is not null),
+    (4,  '健康・翌日の体調',           to_regclass('public.day_conditions') is not null),
+    (5,  'ヘルスケアに送った量',       to_regclass('public.health_sent') is not null),
+    (6,  '0.5杯',                      exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'drinks' and c.column_name = 'cups' and c.data_type = 'numeric')),
+    (7,  '体の記録・退会',             to_regclass('public.body_logs') is not null and to_regprocedure('public.delete_my_account()') is not null),
+    (8,  '行きたいお店・好み',         to_regclass('public.wish_shops') is not null and exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'shops' and c.column_name = 'score_fav')),
+    (9,  'みんなの今日・勝った人',     to_regprocedure('public.community_stats()') is not null),
+    (10, '勝利のひとこと',             to_regclass('public.win_comments') is not null),
+    (11, '管理者メニューの強化',       to_regclass('public.announcements') is not null),
+    (12, '登録者の一覧',               to_regprocedure('public.admin_users()') is not null),
+    (13, '利用を止める・退会させる',   to_regclass('public.suspended_users') is not null),
+    (14, '管理者の操作の記録',         to_regclass('public.admin_log') is not null),
+    (15, '分析',                       to_regclass('public.app_events') is not null),
+    (16, '勝った人に いいね',          to_regclass('public.win_likes') is not null),
+    (17, 'スマホへの通知',             to_regclass('public.push_subs') is not null),
+    (18, '決まった時間の通知',         exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'push_subs' and c.column_name = 'morning_on')
+                                        and exists (select 1 from pg_extension e where e.extname = 'pg_cron')),
+    (19, 'みんなの今日をさかのぼる',   to_regprocedure('public.community_week(date)') is not null),
+    (20, '水のリマインド',             exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'push_subs' and c.column_name = 'water_on')),
+    (21, '通知の見出し',               position('試しの通知' in coalesce(pg_get_functiondef(to_regprocedure('public.push_targets(text,uuid,text)')), '')) > 0)
+  ) as v(part, label, ok)
+  order by v.part;
+end;
+$$;
+revoke all on function public.admin_setup_status() from public, anon;
+grant execute on function public.admin_setup_status() to authenticated;
