@@ -2,7 +2,7 @@
   'use strict';
 
   // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
-  const APP_V = '80';
+  const APP_V = '81';
   const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
   if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
 
@@ -807,14 +807,34 @@
   // iPhone の Safari などで使える音声認識。使えないときは、キーボードのマイクで話してもらう
   // iPhone のホーム画面アプリでは、毎回マイクの許可を聞かれ、聞き取りも安定しないので使わない（キーボードのマイクで話してもらう）
 
-  const SR = (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)) ? null
-    : (window.SpeechRecognition || window.webkitSpeechRecognition);
+  // iPhone（Safari）も Android（Chrome）も、ブラウザの音声認識を使う。使えないブラウザは、キーボードのマイクで話してもらう
+  const VOICE_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let micReady = false;
+  // 先にマイクの許可だけ取る（許可の確認の最中に聞き始めると、何も入らないことがある）
+  async function askMic() {
+    try {
+      if (navigator.permissions && navigator.permissions.query) {
+        const st = await navigator.permissions.query({ name: 'microphone' });
+        if (st.state === 'granted') { micReady = true; return true; }
+        if (st.state === 'denied') return false;
+      }
+    } catch (_) { /* 確かめられないブラウザもある */ }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { micReady = true; return true; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach((t) => t.stop());
+      micReady = true;
+      return true;
+    } catch (_) { return false; }
+  }
   let voiceRec = null;
   function voiceListen() {
     const hint = $('#voiceHint');
     const btn = $('#voiceMic');
     if (voiceRec) { voiceRec.stop(); return; }
     if (!SR) { useKeyboardMic(); return; }
+    $('#voiceMic').classList.remove('ready');
     try {
       voiceRec = new SR();
     } catch (_) { voiceRec = null; useKeyboardMic(); return; }
@@ -837,7 +857,7 @@
     };
     voiceRec.onerror = (ev) => {
       track('voice_err', ev.error);
-      if (/not-allowed|service-not-allowed/.test(ev.error)) useKeyboardMic('マイクが使えませんでした。');
+      if (/not-allowed|service-not-allowed/.test(ev.error)) { micReady = false; useKeyboardMic('マイクが使えませんでした。'); }
       else if (ev.error !== 'aborted') hint.textContent = '聞き取れませんでした。もう一度マイクを押すか、下の欄を押してキーボードのマイクで話してください';
     };
     voiceRec.onend = () => {
@@ -855,7 +875,7 @@
     arm(8000);
     try { voiceRec.start(); } catch (_) { clearTimeout(timer); voiceRec = null; btn.classList.remove('on'); useKeyboardMic(); }
   }
-  const KB_HINT = `キーボードのマイクを押して、飲んだものを話してください。話し終わると、少しして下に入ります${SR ? '' : '（マイクがないときは、iPhone の設定 → 一般 → キーボード で「音声入力」をオンにします）'}`;
+  const KB_HINT = `下の欄を押して、キーボードのマイクで話すこともできます。話し終わると、少しして入ります${VOICE_IOS ? '（マイクがないときは、iPhone の設定 → 一般 → キーボード で「音声入力」をオンにします）' : ''}`;
   function useKeyboardMic(pre) {
     $('#voiceHint').textContent = `${pre || ''}${KB_HINT}`;
     $('#voiceText').focus();
@@ -867,14 +887,22 @@
     clearTimeout(voiceTimer);
     voiceTimer = setTimeout(() => applyVoice(true), 1500);
   });
-  $('#voiceOpen').addEventListener('click', () => {
+  $('#voiceOpen').addEventListener('click', async () => {
     const box = $('#voiceBox');
+    const hint = $('#voiceHint');
     box.hidden = !box.hidden;
     $('#voiceMic').hidden = !SR;
     lastApplied = '';
-    if (!box.hidden) {
-      if (SR) { $('#voiceHint').textContent = 'マイクを押して、飲んだものを話してください'; voiceListen(); } else useKeyboardMic();
-    } else if (voiceRec) voiceRec.stop();
+    if (box.hidden) { if (voiceRec) voiceRec.stop(); return; }
+    if (!SR) { useKeyboardMic(); return; }
+    // 許可が済んでいれば、押したその場で聞き始める
+    if (micReady) { voiceListen(); return; }
+    hint.textContent = 'マイクの使用を聞かれたら「許可」を押してください';
+    const ok = await askMic();
+    if (ok) {
+      hint.textContent = 'マイクを押して、飲んだものを話してください';
+      $('#voiceMic').classList.add('ready');
+    } else useKeyboardMic('マイクが使えませんでした。');
   });
   $('#voiceMic').addEventListener('click', voiceListen);
   $('#voiceApply').addEventListener('click', () => { clearTimeout(voiceTimer); lastApplied = ''; applyVoice(false); });
@@ -3186,7 +3214,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
-    { id: '2026-12-29-10', title: '話して入力', body: ['記録の画面の上にある「話して入力」で、飲んだものを話すと入ります', 'iPhone ではキーボードのマイクで話します。話し終わって少しすると入ります', '「生中2杯とハイボール1杯、しみずで」「日本酒2合、8時から」のように話します', '「そのあと○○で」と話すと、はしご酒として2軒目に入ります', '入るだけで保存はされません。内容を見て「記録する」を押してください'] },
+    { id: '2026-12-29-10', title: '話して入力', body: ['記録の画面の上にある「話して入力」で、飲んだものを話すと入ります', 'マイクを押して話し、話し終わったらもう一度押すと入ります（黙ると自動で止まります）', '「生中2杯とハイボール1杯、しみずで」「日本酒2合、8時から」のように話します', '「そのあと○○で」と話すと、はしご酒として2軒目に入ります', '入るだけで保存はされません。内容を見て「記録する」を押してください'] },
     { id: '2026-12-29-9', title: '割り勘', body: ['お店ごとに金額・払った人・いた人を入れると、だれがだれにいくら渡すかが出ます', 'その日の画面のいちばん下の「割り勘を計算する」か、設定の「割り勘」から開けます', '途中の店だけ来た人や先に帰った人は、そのお店の「いた人」から外します', '結果はコピーして LINE などに貼れます'] },
     { id: '2026-12-29-8', title: 'みんなの行きたいお店', body: ['お店タブのいちばん下に、みんなが行きたいお店を多い順に出しました', '「＋ 行きたい」で、自分の行きたいお店に足せます', 'だれが入れたかとメモは出ず、人数だけが出ます', '出したくないときは、設定の「表示名と公開」で外せます'] },
     { id: '2026-12-29-7', title: '画面の整理', body: ['健康タブの体調と量の関係を1枚にまとめ、週ごとの量は集計タブに移しました', '性別・体重・休肝日の目標は、設定の「記録」か健康タブのいちばん下から変えられます', '集計タブは自分の数字を先に出し、「みんなの今日」をいちばん下にしました', '記録の「軒数」は、お酒の下の「＋ はしご酒」から足す形にしました'] },
