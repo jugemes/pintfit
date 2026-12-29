@@ -2,7 +2,7 @@
   'use strict';
 
   // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
-  const APP_V = '81';
+  const APP_V = '83';
   const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
   if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
 
@@ -731,8 +731,28 @@
     const p = cand;
     return /^(?:家|うち|自宅)$/.test(p) ? '自宅' : p;
   }
+  // 聞き間違えやすい言葉と、ひらがなで返ってくる言葉を直す
+  const VOICE_FIX = [
+    [/なま\s?ちゅう|生\s?ちゅう|生チュー|なま中|生注|生柱/g, '生中'], [/なま\s?だい|生代|生台/g, '生大'], [/なま\s?しょう/g, '生小'],
+    [/なま\s?びーる|なまビール/g, '生ビール'], [/びーる/g, 'ビール'], [/じょっき/g, 'ジョッキ'],
+    [/はいぼーる|ハイボル(?!ー)|灰ボール|はいボール|ハイぼーる/g, 'ハイボール'],
+    [/れもん\s?さわー|レモンさわー|レモン沢/g, 'レモンサワー'], [/さわー/g, 'サワー'], [/ちゅーはい|中杯|チュウハイ/g, 'チューハイ'],
+    [/うめしゅ|梅種|梅首/g, '梅酒'], [/にほんしゅ|二本酒/g, '日本酒'], [/あつかん|熱感|厚燗/g, '熱燗'], [/れいしゅ/g, '冷酒'],
+    [/しょうちゅう/g, '焼酎'], [/わいん/g, 'ワイン'], [/ういすきー|ウイスキ(?!ー)/g, 'ウイスキー'], [/ほっぴー/g, 'ホッピー'],
+    [/てきーら/g, 'テキーラ'], [/のんある/g, 'ノンアル'], [/ろっく/g, 'ロック'], [/みずわり/g, '水割り'],
+    // 数のあとの「杯」の聞き間違い（2倍・2敗・2拝 など）
+    [/(\d+(?:\.\d+)?)\s?(?:倍|敗|拝|配|盃|背)/g, '$1杯'], [/(\d+)\s?(?:号|ごう)/g, '$1合'],
+    [/いっぱい(?!い)/g, '1杯'], [/にはい/g, '2杯'], [/さんばい/g, '3杯'], [/よんはい/g, '4杯'], [/ごはい/g, '5杯'],
+    [/いちごう/g, '1合'], [/にごう/g, '2合'], [/さんごう/g, '3合'], [/いっぽん/g, '1本'], [/さんぼん/g, '3本'],
+  ];
+  function voiceFix(t) { return VOICE_FIX.reduce((x, [re, to]) => x.replace(re, to), t); }
+  // 聞き取りの候補がいくつかあるときは、いちばんよく読めたものを使う
+  function voiceScore(t) {
+    const r = parseVoice(t);
+    return r.shops.reduce((n, s) => n + s.lines.length, 0) * 10 - r.left.length * 3 + (r.shops.some((s) => s.place) ? 2 : 0);
+  }
   function parseVoice(text) {
-    let src = kanjiNum(String(text || '').normalize('NFKC')).replace(/\s+/g, ' ').trim();
+    let src = kanjiNum(voiceFix(String(text || '').normalize('NFKC'))).replace(/\s+/g, ' ').trim();
     // 知っているお店の名前は先に印に置きかえる（名前の中の「と」で切らないように）
     const toks = [];
     placeCands.slice().sort((a, b) => b.name.length - a.name.length).forEach((c) => {
@@ -801,7 +821,8 @@
     S.form.shops = shops;
     renderForm();
     hint.innerHTML = `入れました：${esc(voiceSummary(r))}${r.left.length ? `<br>わからなかったところ：${esc(r.left.join('、'))}` : ''}<br>違うところは下で直して「記録する」を押してください`;
-    track('voice', String(lines));
+    // うまく読めない言い方を足していけるように、聞き取った文字も残す
+    track('voice', `${lines}${r.left.length ? '?' : ''}|${text}`);
   }
 
   // iPhone の Safari などで使える音声認識。使えないときは、キーボードのマイクで話してもらう
@@ -829,10 +850,12 @@
     } catch (_) { return false; }
   }
   let voiceRec = null;
-  function voiceListen() {
+  function stopVoice() { if (voiceRec) { voiceRec.byUser = true; voiceRec.stop(); } }
+  function voiceListen(attempt) {
     const hint = $('#voiceHint');
     const btn = $('#voiceMic');
-    if (voiceRec) { voiceRec.stop(); return; }
+    const tries = Number(attempt) || 0;
+    if (voiceRec) { stopVoice(); return; }
     if (!SR) { useKeyboardMic(); return; }
     $('#voiceMic').classList.remove('ready');
     try {
@@ -841,22 +864,35 @@
     voiceRec.lang = 'ja-JP';
     voiceRec.interimResults = true;
     voiceRec.continuous = false;
+    voiceRec.maxAlternatives = 5;
+    fillPlaceList();
     const before = $('#voiceText').value.trim();
-    let finalText = '', lastText = '', timer = 0;
+    let finalText = '', lastText = '', timer = 0, retry = false;
+    const rec = voiceRec;
     // 話し終わっても止まらない端末があるので、黙ったら止める（何も聞こえなければ 8 秒で止める）
-    const arm = (ms) => { clearTimeout(timer); timer = setTimeout(() => { if (voiceRec) voiceRec.stop(); }, ms); };
+    const arm = (ms) => { clearTimeout(timer); timer = setTimeout(stopVoice, ms); };
     voiceRec.onresult = (ev) => {
       let interim = '';
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
-        const t = ev.results[i][0].transcript;
-        if (ev.results[i].isFinal) finalText += t; else interim += t;
+        const res = ev.results[i];
+        let t = res[0].transcript;
+        if (res.isFinal && res.length > 1) {
+          let best = voiceScore(t);
+          for (let k = 1; k < res.length; k++) {
+            const sc = voiceScore(res[k].transcript);
+            if (sc > best) { best = sc; t = res[k].transcript; }
+          }
+        }
+        if (res.isFinal) finalText += voiceFix(t); else interim += t;
       }
-      lastText = finalText + interim;
+      lastText = finalText + voiceFix(interim);
       $('#voiceText').value = [before, lastText].filter(Boolean).join('、');
       arm(1800);
     };
     voiceRec.onerror = (ev) => {
-      track('voice_err', ev.error);
+      track('voice_err', `${ev.error}${tries ? `#${tries}` : ''}`);
+      // iPhone はマイクの準備が間に合わずに止まることがあるので、何も聞こえていなければ自動でやり直す
+      if (/aborted|audio-capture|network/.test(ev.error) && !rec.byUser && !finalText && !lastText && tries < 2) { retry = true; return; }
       if (/not-allowed|service-not-allowed/.test(ev.error)) { micReady = false; useKeyboardMic('マイクが使えませんでした。'); }
       else if (ev.error !== 'aborted') hint.textContent = '聞き取れませんでした。もう一度マイクを押すか、下の欄を押してキーボードのマイクで話してください';
     };
@@ -865,6 +901,7 @@
       voiceRec = null;
       btn.classList.remove('on');
       btn.setAttribute('aria-label', '話す');
+      if (retry) { setTimeout(() => { if (!$('#voiceBox').hidden && !voiceRec) voiceListen(tries + 1); }, 600); return; }
       // 確定しないまま終わる端末もあるので、途中までの文字も使う
       if (finalText || lastText) applyVoice();
       else if (/聞いています/.test(hint.textContent)) useKeyboardMic('聞き取れませんでした。');
@@ -893,7 +930,9 @@
     box.hidden = !box.hidden;
     $('#voiceMic').hidden = !SR;
     lastApplied = '';
-    if (box.hidden) { if (voiceRec) voiceRec.stop(); return; }
+    if (box.hidden) { stopVoice(); return; }
+    // iPhone は先にマイクを確かめると、そのあとの聞き取りでマイクを取れないことがあるので、押したその場で聞き始める
+    if (VOICE_IOS) micReady = true;
     if (!SR) { useKeyboardMic(); return; }
     // 許可が済んでいれば、押したその場で聞き始める
     if (micReady) { voiceListen(); return; }
@@ -904,7 +943,7 @@
       $('#voiceMic').classList.add('ready');
     } else useKeyboardMic('マイクが使えませんでした。');
   });
-  $('#voiceMic').addEventListener('click', voiceListen);
+  $('#voiceMic').addEventListener('click', () => voiceListen(0));
   $('#voiceApply').addEventListener('click', () => { clearTimeout(voiceTimer); lastApplied = ''; applyVoice(false); });
 
   // ---------- 割り勘（お店ごとに払った人と参加した人から、だれがだれに渡すかを出す） ----------
@@ -4481,6 +4520,7 @@
     b.position = 'fixed'; b.top = `-${lockedY}px`; b.left = '0'; b.right = '0'; b.overflow = 'hidden';
   }
   function closeSheets() {
+    stopVoice();
     $$('.sheet-wrap').forEach((w) => { w.hidden = true; });
     if (lockedY === null) return;
     const b = document.body.style;
