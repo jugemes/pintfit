@@ -1922,3 +1922,93 @@ end;
 $$;
 revoke all on function public.admin_setup_status() from public, anon;
 grant execute on function public.admin_setup_status() to authenticated;
+
+-- =========================================================
+-- 追加（19回目）：みんなの今日を、前の週もさかのぼって見る
+-- 人数と平均だけ（3人に満たない日は平均を出さない）。さかのぼれるのは1年まで
+-- ここから下も、何度実行してもエラーになりません
+-- =========================================================
+
+create or replace function public.community_week(p_end date default null)
+returns json
+language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_today date := ((now() at time zone 'Asia/Tokyo') - interval '5 hours')::date;
+  v_end   date;
+  v_start date;
+  v_res   json;
+begin
+  if auth.uid() is null or not public.mfa_ok() then raise exception 'not_allowed'; end if;
+  v_end := least(coalesce(p_end, v_today), v_today);
+  if v_end < v_today - 371 then v_end := v_today - 371; end if;
+  v_start := v_end - 6;
+  with d as (
+    select dr.user_id,
+           ((dr.drunk_at at time zone 'Asia/Tokyo') - interval '5 hours')::date as day,
+           sum(dr.volume_ml * dr.cups * dr.abv / 100.0 * 0.8) as g
+      from public.drinks dr
+     where dr.drunk_at >= ((v_start + time '05:00') at time zone 'Asia/Tokyo')
+       and dr.drunk_at <  (((v_end + 1) + time '05:00') at time zone 'Asia/Tokyo')
+     group by 1, 2
+  ), w as (
+    select d.user_id, sum(d.g) as g from d group by 1 having sum(d.g) > 0
+  ), days as (
+    select s.day::date as day,
+           count(d.user_id) filter (where d.g > 0) as users,
+           count(d.user_id) filter (where d.g >= 119.999) as wins,
+           case when count(d.user_id) filter (where d.g > 0) >= 3 then round(avg(d.g) filter (where d.g > 0)) end as avg_g
+      from generate_series(v_start, v_end, interval '1 day') as s(day)
+      left join d on d.day = s.day::date
+     group by s.day
+  )
+  select json_build_object(
+    'today', v_today,
+    'start', v_start,
+    'end', v_end,
+    'days', (select coalesce(json_agg(json_build_object('day', days.day, 'users', days.users, 'wins', days.wins, 'avg_g', days.avg_g) order by days.day), '[]'::json) from days),
+    'week_users', (select count(*) from w),
+    'week_avg_g', (select case when count(*) >= 3 then round(avg(w.g)) end from w),
+    'my_week_g', (select coalesce(round(sum(w.g)), 0) from w where w.user_id = auth.uid())
+  ) into v_res;
+  return v_res;
+end;
+$$;
+revoke all on function public.community_week(date) from public, anon;
+grant execute on function public.community_week(date) to authenticated;
+
+-- SQL の準備状況に 19回目を足す
+create or replace function public.admin_setup_status()
+returns table (part integer, label text, ok boolean)
+language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  return query
+  select v.part, v.label, v.ok from (values
+    (1,  '記録とお店',                 to_regclass('public.drinks') is not null and to_regclass('public.shops') is not null),
+    (2,  '評価の履歴・公開ティア表',   to_regclass('public.shop_reviews') is not null and to_regclass('public.profiles') is not null),
+    (3,  '管理者メニュー',             to_regprocedure('public.admin_stats()') is not null),
+    (4,  '健康・翌日の体調',           to_regclass('public.day_conditions') is not null),
+    (5,  'ヘルスケアに送った量',       to_regclass('public.health_sent') is not null),
+    (6,  '0.5杯',                      exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'drinks' and c.column_name = 'cups' and c.data_type = 'numeric')),
+    (7,  '体の記録・退会',             to_regclass('public.body_logs') is not null and to_regprocedure('public.delete_my_account()') is not null),
+    (8,  '行きたいお店・好み',         to_regclass('public.wish_shops') is not null and exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'shops' and c.column_name = 'score_fav')),
+    (9,  'みんなの今日・勝った人',     to_regprocedure('public.community_stats()') is not null),
+    (10, '勝利のひとこと',             to_regclass('public.win_comments') is not null),
+    (11, '管理者メニューの強化',       to_regclass('public.announcements') is not null),
+    (12, '登録者の一覧',               to_regprocedure('public.admin_users()') is not null),
+    (13, '利用を止める・退会させる',   to_regclass('public.suspended_users') is not null),
+    (14, '管理者の操作の記録',         to_regclass('public.admin_log') is not null),
+    (15, '分析',                       to_regclass('public.app_events') is not null),
+    (16, '勝った人に いいね',          to_regclass('public.win_likes') is not null),
+    (17, 'スマホへの通知',             to_regclass('public.push_subs') is not null),
+    (18, '決まった時間の通知',         exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'push_subs' and c.column_name = 'morning_on')
+                                        and exists (select 1 from pg_extension e where e.extname = 'pg_cron')),
+    (19, 'みんなの今日をさかのぼる',   to_regprocedure('public.community_week(date)') is not null)
+  ) as v(part, label, ok)
+  order by v.part;
+end;
+$$;
+revoke all on function public.admin_setup_status() from public, anon;
+grant execute on function public.admin_setup_status() to authenticated;

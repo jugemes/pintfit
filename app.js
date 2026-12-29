@@ -363,7 +363,7 @@
   async function setUser(user) {
     if (!user) {
       S.user = null;
-      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false; S.conditions = new Map(); S.hkSent = {}; S.hkRemote = false; S.body = []; S.wishes = []; S.comm = null; S.wins = null; S.commAt = 0; S.winCmts = new Map(); S.ready = {}; S.ann = []; S.favKinds = []; S.pushRows = []; S.offlineView = false; S.loaded = false;
+      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false; S.conditions = new Map(); S.hkSent = {}; S.hkRemote = false; S.body = []; S.wishes = []; S.comm = null; S.wins = null; S.commAt = 0; S.winCmts = new Map(); S.ready = {}; S.ann = []; S.favKinds = []; S.pushRows = []; S.commWeek = null; S.commEnd = null; S.commSel = null; S.offlineView = false; S.loaded = false;
       $('#outboxBar').hidden = true;
       $('#authPw').value = '';
       closeSheets();
@@ -1505,6 +1505,49 @@
     toast(`二日酔い：${HANG[lv]}`);
   });
 
+  // 量・お酒・時間ごとに、二日酔いになった日の割合を出す
+  const COND_MIN = 5;
+  const COND_BINS = [[0, 20, '20gまで'], [20, 40, '20〜40g'], [40, 60, '40〜60g'], [60, 100, '60〜100g'], [100, Infinity, '100g〜']];
+  function condRelHtml(logs) {
+    if (logs.length < COND_MIN) {
+      return logs.length ? `<p class="hint cond-more">体調の記録があと${COND_MIN - logs.length}日分あると、量やお酒ごとの違いが見えてきます</p>` : '';
+    }
+    const rate = (a) => a.filter((x) => x.hv >= 1).length / a.length;
+    const rowsHtml = (rows) => rows.map((r) => {
+      const hit = r.list.filter((x) => x.hv >= 1).length, hard = r.list.filter((x) => x.hv >= 2).length;
+      const p = Math.round((hit / r.list.length) * 100);
+      return `<div class="cr-row"><div class="cr-top"><span>${esc(r.label)}</span><b>${p}%</b></div>`
+        + `<span class="cr-track" aria-hidden="true"><i class="cr-hard" style="width:${(hard / r.list.length) * 100}%"></i><i style="width:${((hit - hard) / r.list.length) * 100}%"></i></span>`
+        + `<small>${r.list.length}日のうち ${hit}日${hard ? `（つらい以上 ${hard}日）` : ''}</small></div>`;
+    }).join('');
+    // 量ごと
+    const bins = COND_BINS.map(([lo, hi, label]) => ({ lo, label, list: logs.filter((x) => x.v.g >= lo && x.v.g < hi) })).filter((b) => b.list.length);
+    // ここから上で二日酔いが多くなる量（2日以上あって、半分以上が二日酔いになったいちばん少ない量の区切り）
+    const edge = bins.find((b) => b.lo > 0 && b.list.length >= 2 && rate(b.list) >= 0.5 && bins.filter((x) => x.lo >= b.lo).every((x) => x.list.length < 2 || rate(x.list) >= 0.5));
+    let html = '<div class="card health-card cond-rel">';
+    html += edge
+      ? `<p class="cr-lead"><b>${edge.lo}g</b> を超えると、二日酔いになりやすい<small>中ジョッキ ${Math.round(edge.lo / 14 * 10) / 10}杯ほど</small></p>`
+      : `<p class="cr-lead">量による違いは、まだはっきりしません</p>`;
+    html += '<p class="cr-key"><span><i></i>軽い</span><span><i class="cr-hard"></i>つらい・ひどい</span></p>';
+    html += '<h4 class="cr-h">量ごとの二日酔い</h4>' + rowsHtml(bins);
+    // お酒ごと（その日にいちばん多く飲んだお酒）
+    const byKind = new Map();
+    logs.forEach((x) => {
+      const g = new Map();
+      x.v.items.forEach((r) => g.set(r.kind, (g.get(r.kind) || 0) + alc(r)));
+      const main = Array.from(g).sort((a, b) => b[1] - a[1])[0][0];
+      if (!byKind.has(main)) byKind.set(main, []);
+      byKind.get(main).push(x);
+    });
+    const kinds = Array.from(byKind, ([label, list]) => ({ label, list })).filter((r) => r.list.length >= 2).sort((a, b) => b.list.length - a.list.length);
+    if (kinds.length >= 2) html += '<h4 class="cr-h">お酒ごと（その日いちばん多く飲んだもの）</h4>' + rowsHtml(kinds);
+    // 遅くまで飲んだ日（最後の1杯が0時を過ぎたか）
+    const late = logs.filter((x) => x.v.items.some((r) => r._d.getHours() < DAY_START_H));
+    const early = logs.filter((x) => !late.includes(x));
+    if (late.length >= 2 && early.length >= 2) html += '<h4 class="cr-h">飲み終わった時間</h4>' + rowsHtml([{ label: '0時より前', list: early }, { label: '0時を過ぎた', list: late }]);
+    return html + '<p class="h-note small">翌日の体調を記録した日だけで数えています</p></div>';
+  }
+
   function renderHealth() {
     const map = byDayMap(S.drinks);
     const today = todayKey();
@@ -1577,11 +1620,11 @@
       + (p.sex ? '' : '<p class="h-note">性別が未設定です</p>')
       + '<p class="src">基準：厚生労働省 飲酒ガイドライン（1日 男性40g・女性20g）</p></div>';
 
-    // 二日酔いの傾向
+    // 体調と量の関係
     const logs = Array.from(S.conditions, ([k, hv]) => ({ k, hv, v: map.get(k) })).filter((x) => x.v && x.v.g > 0);
-    html += '<h2 class="sec-title">二日酔いの傾向</h2><div class="card health-card">';
+    html += '<h2 class="sec-title">体調と量の関係</h2><div class="card health-card">';
     if (!logs.length) {
-      html += '<p class="h-note">まだ記録がありません</p>';
+      html += '<p class="h-note">飲んだ翌日の体調を記録すると、ここに出ます</p>';
     } else {
       const yes = logs.filter((x) => x.hv >= 1);
       const no = logs.filter((x) => x.hv === 0);
@@ -1594,7 +1637,7 @@
         html += `<div class="h-row"><span>二日酔いした最少の量</span><b>${fmtG(min)}</b><small>中ジョッキ ${Math.round(min / 14 * 10) / 10}杯</small></div>`;
       }
     }
-    html += '</div>';
+    html += '</div>' + condRelHtml(logs);
 
     html += bodySectionHtml(map);
 
@@ -2505,9 +2548,13 @@
     if (!S.user || Date.now() - S.commAt < 60000) return;
     S.commAt = Date.now();
     try {
+      // 前の週の分は、読めなくてもほかに影響させない
+      const weekP = Promise.resolve().then(() => sb.rpc('community_week', S.commEnd ? { p_end: S.commEnd } : {}))
+        .then((wk) => { if (wk && wk.error) { if (isMissing(wk.error)) S.commWeek = false; } else if (wk && wk.data) S.commWeek = wk.data; }, () => {});
       const [c, w] = await Promise.all([sb.rpc('community_stats'), sb.rpc('recent_wins')]);
       S.comm = c.error || !c.data ? false : c.data;
       S.wins = w.error || !Array.isArray(w.data) ? false : w.data;
+      await weekP;
     } catch (_) { S.comm = false; S.wins = false; }
     renderComm();
     paintNewsDot();
@@ -2601,31 +2648,66 @@
       box.innerHTML = '<h2 class="sec-title">みんなの今日</h2><p class="empty card">Supabase で9回目の SQL を実行すると見られます</p>';
       return;
     }
-    const days = Array.isArray(c.days) ? c.days : [];
-    const today = days.find((d) => d.day === c.today) || { users: 0, wins: 0 };
+    const wk = S.commWeek && Array.isArray(S.commWeek.days) ? S.commWeek : null;
+    const days = wk ? wk.days : (Array.isArray(c.days) ? c.days : []);
+    const current = !wk || wk.end === c.today;
+    const sel = days.find((d) => d.day === S.commSel) || days.find((d) => d.day === c.today) || days[days.length - 1] || { users: 0, wins: 0 };
+    const isToday = sel.day === c.today;
+    const avg = wk ? sel.avg_g : (isToday ? c.today_avg_g : null);
     const max = Math.max(1, ...days.map((d) => Number(d.users)));
-    let html = '<h2 class="sec-title">みんなの今日</h2><div class="stats-grid comm-grid">'
-      + `<div class="card stat"><span>飲んでいる人</span><b>${Number(today.users)}人</b></div>`
-      + `<div class="card stat"><span>勝った人</span><b>${Number(today.wins)}人</b></div>`
-      + `<div class="card stat"><span>1人あたり</span><b>${c.today_avg_g != null ? fmtG(Number(c.today_avg_g)) : '—'}</b></div>`
-      + '</div><div class="card comm-week"><div class="comm-bars">'
+    const md = (k) => { const [, m, d] = String(k).split('-').map(Number); return `${m}/${d}`; };
+    const wdOf = (k) => { const [y, m, d] = String(k).split('-').map(Number); return WD[new Date(y, m - 1, d).getDay()]; };
+    const myG = current ? c.my_week_g : wk.my_week_g;
+    const avgG = current ? c.week_avg_g : wk.week_avg_g;
+    let html = `<h2 class="sec-title">${isToday ? 'みんなの今日' : `みんなの ${md(sel.day)}（${wdOf(sel.day)}）`}</h2><div class="stats-grid comm-grid">`
+      + `<div class="card stat"><span>${isToday ? '飲んでいる人' : '飲んでいた人'}</span><b>${Number(sel.users)}人</b></div>`
+      + `<div class="card stat"><span>勝った人</span><b>${Number(sel.wins)}人</b></div>`
+      + `<div class="card stat"><span>1人あたり</span><b>${avg != null ? fmtG(Number(avg)) : '—'}</b></div>`
+      + '</div><div class="card comm-week">'
+      + (wk ? `<div class="comm-nav"><button type="button" class="comm-arrow" data-comm-nav="-1" aria-label="前の週"${wk.start <= addDays(c.today, -371) ? ' disabled' : ''}>‹</button>`
+        + `<span>${md(wk.start)}〜${md(wk.end)}</span>`
+        + `<button type="button" class="comm-arrow" data-comm-nav="1" aria-label="次の週"${current ? ' disabled' : ''}>›</button></div>` : '')
+      + '<div class="comm-bars">'
       + days.map((d) => {
-        const [y, m, dd] = String(d.day).split('-').map(Number);
-        const wd = WD[new Date(y, m - 1, dd).getDay()];
         const h = Math.round((Number(d.users) / max) * 100);
-        return `<div class="comm-col${d.day === c.today ? ' today' : ''}"><small>${Number(d.users)}</small>`
-          + `<div class="comm-track"><i style="height:${Number(d.users) ? Math.max(6, h) : 0}%"></i></div><span>${wd}</span></div>`;
+        return `<button type="button" class="comm-col${d.day === c.today ? ' today' : ''}${d.day === sel.day ? ' sel' : ''}" data-comm-day="${d.day}" aria-label="${md(d.day)} ${Number(d.users)}人"><small>${Number(d.users)}</small>`
+          + `<div class="comm-track"><i style="height:${Number(d.users) ? Math.max(6, h) : 0}%"></i></div><span>${wdOf(d.day)}</span></button>`;
       }).join('')
       + '</div>'
-      + `<p class="comm-note">この7日　自分 <b>${fmtG(Number(c.my_week_g) || 0)}</b>`
-      + `${c.week_avg_g != null ? `・みんなの平均 <b>${fmtG(Number(c.week_avg_g))}</b>` : ''}</p>`
-      + `<p class="comm-note">この30日に記録した人 ${Number(c.members) || 0}人</p></div>`;
+      + `<p class="comm-note">${current ? 'この7日' : 'この週'}　自分 <b>${fmtG(Number(myG) || 0)}</b>`
+      + `${avgG != null ? `・みんなの平均 <b>${fmtG(Number(avgG))}</b>` : ''}</p>`
+      + (current ? `<p class="comm-note">この30日に記録した人 ${Number(c.members) || 0}人</p>` : `<button type="button" class="link-btn comm-back" data-comm-today>今日に戻る</button>`)
+      + '</div>';
     box.innerHTML = html;
   }
+  async function loadCommWeek(end) {
+    S.commEnd = end;
+    try {
+      const { data, error } = await sb.rpc('community_week', end ? { p_end: end } : {});
+      if (error) throw error;
+      S.commWeek = data;
+    } catch (e) { toast(msg(e)); }
+    renderComm();
+  }
+  $('#commBox').addEventListener('click', (ev) => {
+    const day = ev.target.closest('[data-comm-day]');
+    if (day) { S.commSel = day.dataset.commDay; renderComm(); return; }
+    const nav = ev.target.closest('[data-comm-nav]');
+    if (nav && !nav.disabled && S.commWeek) {
+      const today = S.comm && S.comm.today;
+      let end = addDays(S.commWeek.end, 7 * Number(nav.dataset.commNav));
+      if (today && end >= today) end = null;
+      S.commSel = end || today;
+      loadCommWeek(end);
+      return;
+    }
+    if (ev.target.closest('[data-comm-today]')) { S.commSel = null; loadCommWeek(null); }
+  });
 
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2026-12-29-3', title: '体調と量の関係・みんなの前の週', body: ['健康タブで、量やお酒、飲み終わった時間ごとに、二日酔いになった日の割合が見られます。体調の記録が5日分たまると出ます', '「みんなの今日」で、‹ › を押すと前の週も見られます。曜日を押すと、その日の人数と平均が出ます'] },
     { id: '2026-12-29-2', title: '決まった時間の通知', body: ['飲んだ翌朝に、体調をきく通知が届きます。押すと体調の入力が開きます', '記録がない日の夜の通知と、月のはじめのふりかえりの通知もあります', '設定の「通知」で、それぞれのオン・オフと時刻を選べます'] },
     { id: '2026-12-29', title: 'スマホへの通知', body: ['設定の「通知」で、この端末で通知を受け取れます', '自分の WIN に ❤️ が届いたとき、お知らせが出たときに届きます。だれかが勝ったときの通知は、オンにしたときだけ', 'iPhone はホーム画面に追加して開いたときに使えます'] },
     { id: '2026-12-28', title: 'ブランデーとテキーラ', body: ['お酒の種類に「ブランデー」と「テキーラ」を足しました', '度数は40%で入ります。お酒に合わせて変えられます', 'テキーラのカクテルは、テキーラそのものの量（45ml）で数えます'] },

@@ -831,6 +831,9 @@ details.howto summary { font-weight: 700; cursor: pointer; min-height: 40px; dis
 .comm-grid .stat b { font-size: 20px; }
 .comm-week { padding: 14px; margin-bottom: 22px; }
 .comm-bars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; align-items: end; text-align: center; }
+.comm-col { display: block; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; border-radius: 8px; }
+.comm-col.sel { background: var(--hair); }
+.comm-col.sel .comm-track i { background: var(--amber-deep); }
 .comm-col small { display: block; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .comm-col span { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-top: 4px; }
 .comm-col.today span, .comm-col.today small { color: var(--ink); }
@@ -1009,3 +1012,29 @@ em.pending { font-style: normal; font-weight: 700; font-size: 11px; color: #fff;
 .push-row .switch { flex: 1; margin-bottom: 6px; }
 .push-at { flex: none; width: 84px; min-height: 44px; margin-bottom: 6px; }
 .push-at:disabled { opacity: .45; }
+
+/* みんなの今日：週を選ぶ */
+.comm-nav { display: flex; align-items: center; justify-content: space-between; margin: -4px -4px 8px; }
+.comm-nav span { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.comm-arrow { min-width: 44px; min-height: 40px; border: 0; background: none; font-size: 26px; line-height: 1; color: var(--ink); border-radius: 10px; }
+.comm-arrow:disabled { opacity: .25; }
+.comm-back { display: block; margin: 8px 0 0; padding: 4px 0; min-height: 0; font-size: 13px; }
+/* 体調と量の関係 */
+.cond-rel { margin-top: 10px; }
+.cond-more { margin: 8px 2px 0; }
+.cr-lead { margin: 0 0 6px; font-size: 16px; font-weight: 700; }
+.cr-lead b { font-size: 22px; color: var(--amber-deep); }
+.cr-lead small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+.cr-h { margin: 14px 0 2px; font-size: 13px; color: var(--muted); }
+.cr-row { padding-top: 8px; }
+.cr-top { display: flex; justify-content: space-between; font-size: 14px; }
+.cr-top b { font-variant-numeric: tabular-nums; }
+.cr-track { display: flex; gap: 2px; height: 10px; margin-top: 4px; border-radius: 0 4px 4px 0; background: var(--hair); overflow: hidden; }
+.cr-track i { display: block; height: 100%; background: var(--amber); }
+.cr-track i.cr-hard { background: var(--brick); }
+.cr-track i[style^="width:0%"] { display: none; }
+.cr-row small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.cr-key { display: flex; gap: 14px; margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+.cr-key span { display: inline-flex; align-items: center; gap: 5px; }
+.cr-key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--amber); }
+.cr-key i.cr-hard { background: var(--brick); }
