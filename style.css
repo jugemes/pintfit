@@ -1157,3 +1157,7 @@ em.pending { font-style: normal; font-weight: 700; font-size: 11px; color: #fff;
 @keyframes voicePulse { 50% { opacity: .65; } }
 .voice-box .hint { margin: 8px 2px; font-size: 13px; line-height: 1.6; }
 .voice-box .btn { min-height: 44px; }
+
+/* iPhone の日付欄が画面からはみ出さないように */
+input[type="date"] { -webkit-appearance: none; appearance: none; display: block; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
+input[type="date"]::-webkit-date-and-time-value { text-align: left; }

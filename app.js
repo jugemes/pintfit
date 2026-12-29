@@ -2,7 +2,7 @@
   'use strict';
 
   // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
-  const APP_V = '78';
+  const APP_V = '79';
   const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
   if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
 
@@ -817,30 +817,38 @@
     voiceRec.interimResults = true;
     voiceRec.continuous = false;
     const before = $('#voiceText').value.trim();
-    let finalText = '';
+    let finalText = '', lastText = '', timer = 0;
+    // 話し終わっても止まらない端末があるので、黙ったら止める（何も聞こえなければ 8 秒で止める）
+    const arm = (ms) => { clearTimeout(timer); timer = setTimeout(() => { if (voiceRec) voiceRec.stop(); }, ms); };
     voiceRec.onresult = (ev) => {
       let interim = '';
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
         const t = ev.results[i][0].transcript;
         if (ev.results[i].isFinal) finalText += t; else interim += t;
       }
-      $('#voiceText').value = [before, finalText + interim].filter(Boolean).join('、');
+      lastText = finalText + interim;
+      $('#voiceText').value = [before, lastText].filter(Boolean).join('、');
+      arm(1800);
     };
     voiceRec.onerror = (ev) => {
+      track('voice_err', ev.error);
       if (/not-allowed|service-not-allowed/.test(ev.error)) useKeyboardMic('マイクが使えませんでした。');
-      else if (ev.error === 'no-speech') hint.textContent = '聞き取れませんでした。もう一度マイクを押してください';
-      else hint.textContent = '聞き取れませんでした';
+      else if (ev.error !== 'aborted') hint.textContent = '聞き取れませんでした。もう一度マイクを押すか、下の欄を押してキーボードのマイクで話してください';
     };
     voiceRec.onend = () => {
+      clearTimeout(timer);
       voiceRec = null;
       btn.classList.remove('on');
       btn.setAttribute('aria-label', '話す');
-      if (finalText) applyVoice();
+      // 確定しないまま終わる端末もあるので、途中までの文字も使う
+      if (finalText || lastText) applyVoice();
+      else if (/聞いています/.test(hint.textContent)) useKeyboardMic('聞き取れませんでした。');
     };
     btn.classList.add('on');
     btn.setAttribute('aria-label', 'やめる');
-    hint.textContent = '聞いています…　話し終わると入ります';
-    try { voiceRec.start(); } catch (_) { voiceRec = null; btn.classList.remove('on'); useKeyboardMic(); }
+    hint.textContent = '聞いています…　話し終わったら、もう一度マイクを押すと入ります';
+    arm(8000);
+    try { voiceRec.start(); } catch (_) { clearTimeout(timer); voiceRec = null; btn.classList.remove('on'); useKeyboardMic(); }
   }
   function useKeyboardMic(pre) {
     $('#voiceHint').textContent = `${pre || ''}下の欄を押して、キーボードのマイクで話してください。話し終わったら「入れる」を押します`;
@@ -3555,7 +3563,7 @@
   });
   // ---------- 分析 ----------
   const FEATURE_NAMES = {
-    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', wish: '行きたいお店', win_comment: '勝利のひとこと', split: '割り勘', voice: '話して入力',
+    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', wish: '行きたいお店', win_comment: '勝利のひとこと', split: '割り勘', voice: '話して入力', voice_err: '話して入力（聞き取れず）',
     body: '体の記録', review_img: 'ふりかえりの画像', csv_export: 'CSV 書き出し', csv_import: 'CSV 取り込み', news: 'お知らせを見る',
     settings: '設定を開く', fav_kinds: 'よく飲むお酒', theme: '見た目を変える',
   };
