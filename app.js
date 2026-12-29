@@ -2,7 +2,7 @@
   'use strict';
 
   // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
-  const APP_V = '88';
+  const APP_V = '89';
   const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
   if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
 
@@ -1026,6 +1026,22 @@
   const SR_WAYS = ['abort', 'cont', 'noint', 'reuse', 'stop'];
   const SR_WAY_KEY = 'pintfit.srWay';
   const srPage = { n: 0, way: '', ok: false, first: null };
+  // 2 回目からは、マイクの音が聞き取りに届かず無音になる。聞き始める前に無音を一瞬鳴らして、iPhone の音の仕組みを起こし直す
+  let kickCtx = null;
+  function kickAudio() {
+    try {
+      const C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return 'n';
+      if (!kickCtx || kickCtx.state === 'closed') kickCtx = new C();
+      if (kickCtx.state !== 'running') kickCtx.resume().catch(() => {});
+      const buf = kickCtx.createBuffer(1, Math.round(kickCtx.sampleRate * 0.05), kickCtx.sampleRate);
+      const src = kickCtx.createBufferSource();
+      src.buffer = buf;
+      src.connect(kickCtx.destination);
+      src.start(0);
+      return kickCtx.state === 'running' ? 'r' : 's';
+    } catch (_) { return 'e'; }
+  }
   function pickWay() {
     if (!VOICE_IOS) return 'stop';
     let saved = '';
@@ -1074,6 +1090,11 @@
     const t0 = Date.now();
     let marks = '';
     const mark = (c) => { if (marks.length < 44 && !(c === 'R' && marks.includes('R'))) marks += c + Math.round((Date.now() - t0) / 100); };
+    // 2 回目からは、音の仕組みを起こし直してから聞く（K のあとの字：r 動いた・s 止まったまま）
+    if (VOICE_IOS && n >= 2) marks += `K${kickAudio()}`;
+    // マイクが入っても音が届かないときは、待たずに 4 秒で打ち切って次へ
+    let heard = false;
+    let deaf = 0;
     // 話し終わっても止まらない端末があるので、黙ったら止める（何も聞こえなければ 8 秒で止める）
     // 自然に終わるのを待つやり方では、黙っても止めない（10 秒で打ち切る）
     const arm = (ms) => { clearTimeout(timer); timer = setTimeout(() => { if (voiceRec === rec) stopVoice(); }, ms); };
@@ -1082,6 +1103,7 @@
       if (done) return;
       done = true;
       clearTimeout(timer);
+      clearTimeout(deaf);
       if (voiceRec === rec) voiceRec = null;
       const ok = !!(finalText || lastText);
       track('voice_sr', `${way}${n}${ok ? '+' : '-'}${marks}`);
@@ -1113,12 +1135,16 @@
       hint.textContent = '聞き取れませんでした、もう一度マイクを押すか、下の欄を押してキーボードのマイクで話してください';
     };
     rec.onstart = () => mark('A');
-    rec.onaudiostart = () => mark('U');
-    rec.onsoundstart = () => mark('S');
-    rec.onspeechstart = () => mark('P');
+    rec.onaudiostart = () => {
+      mark('U');
+      if (VOICE_IOS) deaf = setTimeout(() => { if (!heard && voiceRec === rec) { mark('Z'); stopVoice(); } }, 4000);
+    };
+    rec.onsoundstart = () => { heard = true; mark('S'); };
+    rec.onspeechstart = () => { heard = true; mark('P'); };
     rec.onspeechend = () => mark('Q');
     rec.onaudioend = () => mark('D');
     rec.onresult = (ev) => {
+      heard = true;
       mark('R');
       let interim = '';
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
