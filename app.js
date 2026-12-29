@@ -2,7 +2,7 @@
   'use strict';
 
   // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
-  const APP_V = '85';
+  const APP_V = '86';
   const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
   if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
 
@@ -824,7 +824,7 @@
     renderForm();
     hint.innerHTML = `入れました：${esc(voiceSummary(r))}${r.left.length ? `<br>わからなかったところ：${esc(r.left.join('、'))}` : ''}<br>違うところは下で直して「記録する」を押してください`;
     // うまく読めない言い方を足していけるように、聞き取った文字も残す
-    track('voice', `${lines}${r.left.length ? '?' : ''}|${voiceFrame ? 'f' : 'm'}|${text}`);
+    track('voice', `${lines}${r.left.length ? '?' : ''}|${voiceOk}|${text}`);
   }
 
   // iPhone の Safari などで使える音声認識。使えないときは、キーボードのマイクで話してもらう
@@ -852,23 +852,14 @@
     } catch (_) { return false; }
   }
   let voiceRec = null;
-  // iPhone のホーム画面アプリは、開いてから 1 回しか聞き取れない
-  // 2 回目からは新しい枠の中で聞き取り、それもだめなら入れたものを残したまま読み直す
+  // 聞き取りが終わったら、必ずマイクを放す（放さないと、2 回目にマイクを取れない）
   let voiceOk = 0;
-  let voiceFrame = null;
-  const RELOAD_KEY = 'pintfit.voiceReloadAt';
-  // 読み直したあと 1 回も聞けないまま、また読み直すことはしない（くり返さないように）
-  const canReload = () => { try { return voiceOk > 0 || Date.now() - Number(sessionStorage.getItem(RELOAD_KEY) || 0) > 20000; } catch (_) { return false; } };
-  function reconnectMic(auto) {
-    track('voice_reconnect', auto ? 'auto' : 'tap');
-    try {
-      sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
-      sessionStorage.setItem('pintfit.voiceForm', JSON.stringify({
-        form: S.form, date: $('#dDate').value, note: $('#dNote').value, text: $('#voiceText').value, auto: !!auto,
-      }));
-    } catch (_) { /* 残せなくても読み直す */ }
-    $('#voiceHint').textContent = 'マイクをつなぎ直しています…';
-    location.replace(`${location.pathname}?open=voice`);
+  let lastRec = null;
+  let lastEndAt = 0;
+  function releaseRec(r) {
+    if (!r) return;
+    r.onresult = null; r.onerror = null; r.onend = null;
+    try { r.abort(); } catch (_) { /* もう止まっている */ }
   }
   function restoreVoiceForm() {
     let v = null;
@@ -883,38 +874,28 @@
     }
     $('#voiceBox').hidden = false;
     $('#voiceMic').hidden = !SR;
-    // 押さなくても聞き始めてみる（だめなら、マイクを押してもらう）
-    if (SR && v && v.auto) setTimeout(() => voiceListen(0, true), 250);
-    else readyMic('つなぎ直しました、マイクを押して話してください');
+    readyMic('マイクを押して話してください');
   }
   function readyMic(text) {
     $('#voiceMic').classList.add('ready');
     $('#voiceHint').textContent = text;
   }
   function newRecognizer() {
-    let C = SR;
-    let frame = false;
-    if (VOICE_IOS && voiceOk > 0) {
-      if (voiceFrame) voiceFrame.remove();
-      voiceFrame = document.createElement('iframe');
-      voiceFrame.setAttribute('allow', 'microphone');
-      voiceFrame.setAttribute('aria-hidden', 'true');
-      voiceFrame.style.cssText = 'position:absolute;width:0;height:0;border:0;visibility:hidden';
-      document.body.appendChild(voiceFrame);
-      const w = voiceFrame.contentWindow;
-      C = w && (w.SpeechRecognition || w.webkitSpeechRecognition);
-      frame = true;
-      if (!C) return null;
-    }
-    const r = new C();
+    const r = new SR();
     r.lang = 'ja-JP';
     r.interimResults = true;
     r.continuous = false;
     r.maxAlternatives = 5;
-    r.inFrame = frame;
     return r;
   }
-  function stopVoice() { if (voiceRec) { voiceRec.byUser = true; try { voiceRec.stop(); } catch (_) { /* 止まっている */ } } }
+  function stopVoice() {
+    const r = voiceRec;
+    if (!r) return;
+    r.byUser = true;
+    try { r.stop(); } catch (_) { /* 止まっている */ }
+    // 終わりの合図が来なくても、1.5 秒で片づけてマイクを放す
+    setTimeout(() => { if (r.finish) r.finish(); }, 1500);
+  }
   function voiceListen(attempt, auto) {
     const hint = $('#voiceHint');
     const btn = $('#voiceMic');
@@ -922,12 +903,19 @@
     if (voiceRec) { stopVoice(); return; }
     if (!SR) { useKeyboardMic(); return; }
     btn.classList.remove('ready');
-    let rec = null;
-    try { rec = newRecognizer(); } catch (_) { rec = null; }
-    if (!rec) {
-      if (VOICE_IOS && canReload()) reconnectMic(true); else useKeyboardMic();
+    // 前の聞き取りが少しでも残っていたら放してから、少し間をあけて始める
+    releaseRec(lastRec);
+    lastRec = null;
+    const wait = Math.max(0, 400 - (Date.now() - lastEndAt));
+    if (wait && !attempt) {
+      hint.textContent = '準備しています…';
+      setTimeout(() => { if (!voiceRec && !$('#voiceBox').hidden) voiceListen(0.5, auto); }, wait);
       return;
     }
+    let rec = null;
+    try { rec = newRecognizer(); } catch (_) { rec = null; }
+    if (!rec) { useKeyboardMic(); return; }
+    lastRec = rec;
     voiceRec = rec;
     rec.byUser = false;
     fillPlaceList();
@@ -941,6 +929,10 @@
       done = true;
       clearTimeout(timer);
       if (voiceRec === rec) voiceRec = null;
+      // 終わった聞き取りはすぐ放す（マイクの表示が消える）
+      releaseRec(rec);
+      if (lastRec === rec) lastRec = null;
+      lastEndAt = Date.now();
       btn.classList.remove('on');
       btn.setAttribute('aria-label', '話す');
       // 確定しないまま終わる端末もあるので、途中までの文字も使う
@@ -949,18 +941,9 @@
         if (/聞いています/.test(hint.textContent)) useKeyboardMic('聞き取れませんでした。');
         return;
       }
-      if (/not-allowed|service-not-allowed/.test(errName) && !voiceOk && !rec.inFrame) {
-        // 読み直した直後に自分で聞き始めたときは、押してもらえば聞ける
-        if (auto) { readyMic('マイクを押して話してください'); return; }
-        micReady = false; useKeyboardMic('マイクが使えませんでした。'); return;
-      }
-      if (VOICE_IOS) {
-        if (auto) { readyMic('マイクを押して話してください'); return; }
-        if (canReload()) { reconnectMic(true); return; }
-        useKeyboardMic('マイクをつかめませんでした。'); return;
-      }
+      if (/not-allowed|service-not-allowed/.test(errName)) { micReady = false; useKeyboardMic('マイクが使えませんでした。'); return; }
       if (/aborted|audio-capture|network/.test(errName) && tries < 2) {
-        setTimeout(() => { if (!$('#voiceBox').hidden && !voiceRec) voiceListen(tries + 1); }, 600);
+        setTimeout(() => { if (!$('#voiceBox').hidden && !voiceRec) voiceListen(Math.floor(tries) + 1); }, 600);
         return;
       }
       hint.textContent = '聞き取れませんでした。もう一度マイクを押すか、下の欄を押してキーボードのマイクで話してください';
@@ -985,15 +968,16 @@
     };
     rec.onerror = (ev) => {
       errName = ev.error || 'error';
-      track('voice_err', `${errName}|${rec.inFrame ? 'f' : 'm'}${voiceOk}${tries ? `#${tries}` : ''}${auto ? 'a' : ''}`);
+      track('voice_err', `${errName}|${voiceOk}${tries >= 1 ? `#${Math.floor(tries)}` : ''}`);
       setTimeout(finish, 600);
     };
     rec.onend = finish;
+    rec.finish = finish;
     btn.classList.add('on');
     btn.setAttribute('aria-label', 'やめる');
     hint.textContent = '聞いています…　話し終わったら、もう一度マイクを押すと入ります';
     arm(8000);
-    try { rec.start(); } catch (e) { errName = 'start'; track('voice_err', `start|${rec.inFrame ? 'f' : 'm'}${voiceOk}`); finish(); }
+    try { rec.start(); } catch (e) { errName = 'start'; track('voice_err', `start|${voiceOk}`); finish(); }
   }
   const KB_HINT = `下の欄を押して、キーボードのマイクで話すこともできます。話し終わると、少しして入ります${VOICE_IOS ? '（マイクがないときは、iPhone の設定 → 一般 → キーボード で「音声入力」をオンにします）' : ''}`;
   function useKeyboardMic(pre) {
