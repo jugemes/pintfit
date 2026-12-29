@@ -156,7 +156,7 @@
   const S = {
     user: null,
     drinks: [],
-    shops: [], wishes: [], editWish: null, comm: null, wins: null, commAt: 0, winCmts: new Map(), ready: {}, ann: [], favKinds: [],
+    shops: [], wishes: [], cWishes: null, editWish: null, comm: null, wins: null, commAt: 0, winCmts: new Map(), ready: {}, ann: [], favKinds: [],
     conditions: new Map(), // 飲んだ日 → 翌日の二日酔い（0〜3）
     hkSent: {}, // 飲んだ日 → ヘルスケアに送った量 { sent: g, last: 最後に送った g }
     hkRemote: false, // 送った量を Supabase に保存できるか
@@ -356,7 +356,7 @@
   async function setUser(user) {
     if (!user) {
       S.user = null;
-      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false; S.conditions = new Map(); S.hkSent = {}; S.hkRemote = false; S.body = []; S.wishes = []; S.comm = null; S.wins = null; S.commAt = 0; S.winCmts = new Map(); S.ready = {}; S.ann = []; S.favKinds = []; S.pushRows = []; S.commWeek = null; S.commEnd = null; S.commSel = null; S.offlineView = false; S.loaded = false;
+      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false; S.conditions = new Map(); S.hkSent = {}; S.hkRemote = false; S.body = []; S.wishes = []; S.cWishes = null; S.comm = null; S.wins = null; S.commAt = 0; S.winCmts = new Map(); S.ready = {}; S.ann = []; S.favKinds = []; S.pushRows = []; S.commWeek = null; S.commEnd = null; S.commSel = null; S.offlineView = false; S.loaded = false;
       $('#outboxBar').hidden = true;
       $('#authPw').value = '';
       closeSheets();
@@ -863,12 +863,12 @@
     const hasCol = async (t, col) => {
       try { const { error } = await sb.from(t).select(col).limit(1); return !(error && isMissing(error)); } catch (_) { return true; }
     };
-    [S.ready.fav, S.ready.winPub] = await Promise.all([hasCol('shops', 'score_fav'), hasCol('profiles', 'win_public')]);
+    [S.ready.fav, S.ready.winPub, S.ready.wishPub] = await Promise.all([hasCol('shops', 'score_fav'), hasCol('profiles', 'win_public'), hasCol('profiles', 'wish_public')]);
     try {
       const { data, error } = await sb.from('profiles').select('*').maybeSingle();
       S.profile = error ? null : data;
     } catch (_) { S.profile = null; }
-    await loadPublicTiers();
+    await Promise.all([loadPublicTiers(), loadCommWishes()]);
     await loadAdmin();
     renderAll();
     loadCommunity(true);
@@ -879,6 +879,14 @@
       const { data, error } = await sb.rpc('is_admin');
       S.isAdmin = !error && data === true;
     } catch (_) { S.isAdmin = false; }
+  }
+  // みんなの行きたいお店（人数だけ。だれが入れたかは出ない）
+  async function loadCommWishes() {
+    try {
+      const { data, error } = await sb.rpc('community_wishes');
+      if (error) { if (isMissing(error)) S.cWishes = null; return; }
+      S.cWishes = Array.isArray(data) ? data : null;
+    } catch (_) { /* 電波がないときは前のまま */ }
   }
   async function loadPublicTiers() {
     try {
@@ -2263,6 +2271,21 @@
     const shops = S.shops.map((s) => ({ ...s, avg: shopAvg(s) })).sort((a, b) => b.avg - a.avg || a.name.localeCompare(b.name, 'ja'));
     $('#tierBoard').innerHTML = tierBoardHtml(shops, true);
 
+    const cw = S.cWishes || [];
+    const been = new Set(S.shops.map((s) => keyOf(s.name)));
+    S.drinks.forEach((r) => { if (r.place) been.add(keyOf(r.place)); });
+    $('#commWishBox').hidden = !cw.length || !can('wish');
+    $('#commWishList').innerHTML = `<div class="card cw-list">${cw.map((w, i) => {
+      const k = keyOf(w.name);
+      const mine = w.mine || S.wishes.some((x) => keyOf(x.name) === k);
+      const act = been.has(k) ? '<span class="cw-tag">行った</span>'
+        : mine ? '<span class="cw-tag">入れています</span>'
+          : `<button type="button" class="cw-add" data-cw-add="${i}">＋ 行きたい</button>`;
+      const sub = [w.area, `${Number(w.wants)}人が行きたい`].filter(Boolean).join('・');
+      const rated = Number(w.been_n) ? `<small>行った人の評価 ${Number(w.been_avg).toFixed(1)}（${Number(w.been_n)}人）</small>` : '';
+      return `<div class="cw-item"><span class="info"><b>${esc(w.name)}</b><small>${esc(sub)}</small>${rated}</span>${act}</div>`;
+    }).join('')}</div>`;
+
     const pt = S.publicTiers || [];
     $('#publicTiersBox').hidden = !pt.length;
     $('#publicTiersList').innerHTML = pt.map((t) => {
@@ -2289,6 +2312,8 @@
   }
   $('#tab-shops').addEventListener('click', (ev) => {
     if (ev.target.closest('#wishAdd')) { openWish(null); return; }
+    const ca = ev.target.closest('[data-cw-add]');
+    if (ca) { addCommWish(ca); return; }
     const wb = ev.target.closest('[data-wish]');
     if (wb) { const w = S.wishes.find((x) => x.id === wb.dataset.wish); if (w) openWish(w); return; }
     const pb = ev.target.closest('[data-pending]');
@@ -2514,6 +2539,23 @@
     $('#wMemo').value = w ? w.memo || '' : '';
     showSheet('#wishSheet');
   }
+  async function addCommWish(btn) {
+    const w = (S.cWishes || [])[Number(btn.dataset.cwAdd)];
+    if (!w || S.wishes.some((x) => keyOf(x.name) === keyOf(w.name))) return;
+    btn.disabled = true;
+    try {
+      const { data, error } = await sb.from('wish_shops').insert({ name: w.name, area: w.area || null, user_id: S.user.id }).select().single();
+      if (error) throw error;
+      S.wishes = S.wishes.concat(data);
+      w.mine = true; w.wants = Number(w.wants) + 1;
+      renderShops();
+      track('wish');
+      toast(`${w.name} を行きたいお店に入れました`);
+    } catch (e) {
+      btn.disabled = false;
+      toast(msg(e));
+    }
+  }
   $('#wishForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const m = $('#wishMsg');
@@ -2718,6 +2760,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2026-12-29-8', title: 'みんなの行きたいお店', body: ['お店タブのいちばん下に、みんなが行きたいお店を多い順に出しました', '「＋ 行きたい」で、自分の行きたいお店に足せます', 'だれが入れたかとメモは出ず、人数だけが出ます', '出したくないときは、設定の「表示名と公開」で外せます'] },
     { id: '2026-12-29-7', title: '画面の整理', body: ['健康タブの体調と量の関係を1枚にまとめ、週ごとの量は集計タブに移しました', '性別・体重・休肝日の目標は、設定の「記録」か健康タブのいちばん下から変えられます', '集計タブは自分の数字を先に出し、「みんなの今日」をいちばん下にしました', '記録の「軒数」は、お酒の下の「＋ はしご酒」から足す形にしました'] },
     { id: '2026-12-29-6', title: '使い方', body: ['設定の「使い方」に、Pintfit でできることをまとめました', 'それぞれの項目から、その画面へそのまま移れます'] },
     { id: '2026-12-29-5', title: '設定を見やすく', body: ['設定は項目の一覧から選んで開く形にし、左上の「‹ 設定」で一覧に戻るようにしました', '通知のオン・オフは一覧でそのまま切り替えられ、受け取る内容と時間は「受け取る内容と時間」から選べます'] },
@@ -2985,6 +3028,7 @@
       + sec('お店', [
         '行ったお店に点をつけると自分のティア表ができ、公開もできます',
         '行きたいお店をメモしておけます',
+        'みんなの行きたいお店から、自分の行きたいお店に足せます',
       ], go('tab:shops', 'お店を開く'))
       + sec('みんなと', [
         'WIN した人は「お知らせ」に出て、❤️ を送り合えます',
@@ -3046,6 +3090,8 @@
     $('#pubToggle').checked = !!(S.profile && S.profile.tier_public);
     $('#winPubToggle').checked = !!(S.profile && S.profile.win_public);
     $('#winPubBox').hidden = !can('winPub');
+    $('#wishPubToggle').checked = !(S.profile && S.profile.wish_public === false);
+    $('#wishPubBox').hidden = !S.ready.wishPub;
     $('#pubMsg').className = 'msg';
     $('#pubMsg').textContent = '';
     paintPublic();
@@ -3423,12 +3469,13 @@
       };
       // WIN の名前は、出すとき（または前に出していて止めるとき）だけ送る
       if ($('#winPubToggle').checked || (S.profile && S.profile.win_public)) row.win_public = $('#winPubToggle').checked;
+      if (S.ready.wishPub) row.wish_public = $('#wishPubToggle').checked;
       const { data, error } = await sb.from('profiles').upsert(row).select().single();
       if (error) throw error;
       S.profile = data;
       $('#pubName').value = data.display_name;
       paintPublic();
-      await loadPublicTiers();
+      await Promise.all([loadPublicTiers(), loadCommWishes()]);
       renderAll();
       m.className = 'msg ok';
       m.textContent = '保存しました';

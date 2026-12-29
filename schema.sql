@@ -1789,8 +1789,63 @@ revoke all on function public.push_set_water(boolean, integer) from public, anon
 grant execute on function public.push_set_water(boolean, integer) to authenticated;
 
 -- =========================================================
--- 通知の送り先と文面
+-- みんなの行きたいお店
+-- 人数だけを出し、だれが入れたかとメモは出さない
+-- 「行った人の点数」は、ティア表を公開している人の分だけ
 -- =========================================================
+
+alter table public.profiles add column if not exists wish_public boolean not null default true;
+
+create or replace function public.community_wishes()
+returns json
+language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_me  uuid := auth.uid();
+  v_res json;
+begin
+  if v_me is null or not public.mfa_ok() then raise exception 'not_allowed'; end if;
+  with w as (
+    select w.user_id, w.name, nullif(trim(w.area), '') as area, w.created_at,
+           lower(regexp_replace(normalize(w.name, NFKC), '\s+', '', 'g')) as k
+      from public.wish_shops w
+      left join public.profiles p on p.user_id = w.user_id
+     where w.user_id = v_me
+        or (coalesce(p.wish_public, true)
+            and not exists (select 1 from public.suspended_users su where su.user_id = w.user_id))
+  ), g as (
+    select w.k,
+           mode() within group (order by w.name) as name,
+           mode() within group (order by w.area) as area,
+           count(distinct w.user_id) as wants,
+           count(distinct w.user_id) filter (where w.user_id <> v_me) as others,
+           bool_or(w.user_id = v_me) as mine,
+           max(w.created_at) as last_at
+      from w
+     group by w.k
+  ), top as (
+    select * from g where g.others > 0 order by g.wants desc, g.last_at desc limit 30
+  ), b as (
+    select lower(regexp_replace(normalize(s.name, NFKC), '\s+', '', 'g')) as k,
+           count(*) as n,
+           avg((s.score_taste + s.score_vibe + s.score_value) / 3.0) as avg
+      from public.shops s
+      join public.profiles p on p.user_id = s.user_id and p.tier_public
+     where lower(regexp_replace(normalize(s.name, NFKC), '\s+', '', 'g')) in (select top.k from top)
+     group by 1
+  )
+  select coalesce(json_agg(json_build_object(
+           'name', top.name, 'area', top.area, 'wants', top.wants, 'mine', top.mine,
+           'been_n', coalesce(b.n, 0), 'been_avg', round(b.avg::numeric, 1)
+         ) order by top.wants desc, top.last_at desc), '[]'::json)
+    into v_res
+    from top
+    left join b on b.k = top.k;
+  return v_res;
+end;
+$$;
+revoke all on function public.community_wishes() from public, anon;
+grant execute on function public.community_wishes() to authenticated;
 
 -- =========================================================
 -- SQL の準備状況（管理者メニューに出す）
@@ -1809,7 +1864,7 @@ begin
     (3, '健康・体調・体の記録',           to_regclass('public.day_conditions') is not null and to_regclass('public.body_logs') is not null
                                            and to_regclass('public.health_sent') is not null
                                            and exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'drinks' and c.column_name = 'cups' and c.data_type = 'numeric')),
-    (4, '行きたいお店・好み',             to_regclass('public.wish_shops') is not null and exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'shops' and c.column_name = 'score_fav')),
+    (4, '行きたいお店・好み',             to_regprocedure('public.community_wishes()') is not null and exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'shops' and c.column_name = 'score_fav')),
     (5, 'みんなの今日・勝った人・❤️',     to_regprocedure('public.community_week(date)') is not null and to_regclass('public.win_comments') is not null and to_regclass('public.win_likes') is not null),
     (6, '通知（決まった時間・水）',       exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'push_subs' and c.column_name = 'water_on')
                                            and exists (select 1 from pg_extension e where e.extname = 'pg_cron')

@@ -1100,3 +1100,14 @@ em.pending { font-style: normal; font-weight: 700; font-size: 11px; color: #fff;
 .hop-head b { font-size: 15px; }
 .hop-head .link-btn { font-size: 13px; color: var(--brick); }
 .hop-add { display: block; width: 100%; margin: 4px 0 10px; padding: 10px 0; text-align: left; font-size: 15px; }
+
+/* みんなの行きたいお店 */
+.cw-list { padding: 2px 14px; }
+.cw-item { display: flex; align-items: center; gap: 10px; padding: 11px 0; }
+.cw-item + .cw-item { border-top: 1px solid var(--hair); }
+.cw-item .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cw-item .info b { font-size: 15px; overflow-wrap: anywhere; }
+.cw-item .info small { font-size: 12px; color: var(--muted); }
+.cw-add { flex: none; min-height: 34px; padding: 0 12px; border: 1px solid var(--amber); border-radius: 999px; background: transparent; color: var(--amber-deep); font-size: 13px; font-weight: 700; }
+.cw-add:disabled { opacity: .5; }
+.cw-tag { flex: none; font-size: 12px; color: var(--muted); }
