@@ -2,7 +2,7 @@
   'use strict';
 
   // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
-  const APP_V = '87';
+  const APP_V = '88';
   const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
   if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
 
@@ -893,7 +893,8 @@
     const r = voiceRec;
     if (!r) return;
     r.byUser = true;
-    try { r.stop(); } catch (_) { /* 止まっている */ }
+    // iPhone は「止めて最後の文字を返す」を頼むと、次の聞き取りが始まらなくなることがあるので、打ち切る
+    try { if (r.endMode === 'abort') r.abort(); else r.stop(); } catch (_) { /* 止まっている */ }
     // 終わりの合図が来なくても、1.5 秒で片づけてマイクを放す
     setTimeout(() => { if (r.finish) r.finish(); }, 1500);
   }
@@ -1019,6 +1020,20 @@
     voiceOk++;
     applyVoice();
   }
+  // iPhone は 2 回目から、マイクは動くのに文字が来ないことがある。止め方と聞き方を変えて試し、うまくいった方法を覚える
+  //   abort：すぐ打ち切る（そこまでの文字はアプリが持っている） / cont：区切らずに聞き続けて打ち切る
+  //   noint：途中の文字なしで、自然に終わるのを待つ / reuse：前の聞き取りを使い回す / stop：最後の文字を待って止める（前のやり方）
+  const SR_WAYS = ['abort', 'cont', 'noint', 'reuse', 'stop'];
+  const SR_WAY_KEY = 'pintfit.srWay';
+  const srPage = { n: 0, way: '', ok: false, first: null };
+  function pickWay() {
+    if (!VOICE_IOS) return 'stop';
+    let saved = '';
+    try { saved = localStorage.getItem(SR_WAY_KEY) || ''; } catch (_) { saved = ''; }
+    if (!srPage.n) return SR_WAYS.includes(saved) ? saved : 'abort';
+    if (srPage.ok) return srPage.way;
+    return SR_WAYS[(SR_WAYS.indexOf(srPage.way) + 1) % SR_WAYS.length];
+  }
   function voiceListen(attempt, auto) {
     const hint = $('#voiceHint');
     const btn = $('#voiceMic');
@@ -1027,9 +1042,9 @@
     if (useRecorder()) { recordListen(); return; }
     if (!SR) { useKeyboardMic(); return; }
     btn.classList.remove('ready');
-    // 前の聞き取りが少しでも残っていたら放してから、少し間をあけて始める
-    releaseRec(lastRec);
-    lastRec = null;
+    const way = pickWay();
+    // 前の聞き取りが少しでも残っていたら放してから、少し間をあけて始める（使い回すときは放さない）
+    if (way !== 'reuse') { releaseRec(lastRec); lastRec = null; }
     const wait = Math.max(0, 400 - (Date.now() - lastEndAt));
     if (wait && !attempt) {
       hint.textContent = '準備しています…';
@@ -1037,15 +1052,30 @@
       return;
     }
     let rec = null;
-    try { rec = newRecognizer(); } catch (_) { rec = null; }
+    try {
+      // 使い回すのは、その画面で最初に聞き取れたもの
+      rec = way === 'reuse' && srPage.first ? srPage.first : newRecognizer();
+      rec.continuous = way === 'cont';
+      rec.interimResults = way !== 'noint';
+    } catch (_) { rec = null; }
     if (!rec) { useKeyboardMic(); return; }
+    if (!srPage.first) srPage.first = rec;
+    srPage.n++;
+    srPage.way = way;
+    const n = srPage.n;
+    rec.endMode = /abort|cont|reuse/.test(way) ? 'abort' : 'stop';
     lastRec = rec;
     voiceRec = rec;
     rec.byUser = false;
     fillPlaceList();
     const before = $('#voiceText').value.trim();
     let finalText = '', lastText = '', timer = 0, errName = '', done = false;
+    // どこまで進んだかの記録（A 始まり・U マイク・S 音・P 声・R 文字・Q 声の終わり・D マイクの終わり・E 終わり・X エラー）
+    const t0 = Date.now();
+    let marks = '';
+    const mark = (c) => { if (marks.length < 44 && !(c === 'R' && marks.includes('R'))) marks += c + Math.round((Date.now() - t0) / 100); };
     // 話し終わっても止まらない端末があるので、黙ったら止める（何も聞こえなければ 8 秒で止める）
+    // 自然に終わるのを待つやり方では、黙っても止めない（10 秒で打ち切る）
     const arm = (ms) => { clearTimeout(timer); timer = setTimeout(() => { if (voiceRec === rec) stopVoice(); }, ms); };
     // 終わりの合図が来ない端末もあるので、何度呼ばれても 1 回だけ片づける
     const finish = () => {
@@ -1053,14 +1083,24 @@
       done = true;
       clearTimeout(timer);
       if (voiceRec === rec) voiceRec = null;
-      // 終わった聞き取りはすぐ放す（マイクの表示が消える）
-      releaseRec(rec);
-      if (lastRec === rec) lastRec = null;
+      const ok = !!(finalText || lastText);
+      track('voice_sr', `${way}${n}${ok ? '+' : '-'}${marks}`);
+      srPage.ok = ok;
+      // 2 回目以降でうまくいったやり方を覚えておく
+      if (ok && n >= 2) { try { localStorage.setItem(SR_WAY_KEY, way); } catch (_) { /* 覚えられなくてもよい */ } }
+      // 終わった聞き取りはすぐ放す（使い回すときは、つないだままにする）
+      if (way === 'reuse') { rec.onresult = null; rec.onerror = null; rec.onend = null; } else { releaseRec(rec); if (lastRec === rec) lastRec = null; }
       lastEndAt = Date.now();
       btn.classList.remove('on');
       btn.setAttribute('aria-label', '話す');
       // 確定しないまま終わる端末もあるので、途中までの文字も使う
-      if (finalText || lastText) { voiceOk++; applyVoice(); return; }
+      if (ok) { voiceOk++; applyVoice(); return; }
+      if (VOICE_IOS && n >= 1 && !/not-allowed|service-not-allowed/.test(errName)) {
+        // 次は別のやり方で聞く
+        hint.textContent = '文字が届きませんでした、聞き方を変えたので、もう一度マイクを押して話してください';
+        btn.classList.add('ready');
+        return;
+      }
       if (!errName || rec.byUser || errName === 'no-speech') {
         if (/聞いています/.test(hint.textContent)) useKeyboardMic('聞き取れませんでした、');
         return;
@@ -1072,7 +1112,14 @@
       }
       hint.textContent = '聞き取れませんでした、もう一度マイクを押すか、下の欄を押してキーボードのマイクで話してください';
     };
+    rec.onstart = () => mark('A');
+    rec.onaudiostart = () => mark('U');
+    rec.onsoundstart = () => mark('S');
+    rec.onspeechstart = () => mark('P');
+    rec.onspeechend = () => mark('Q');
+    rec.onaudioend = () => mark('D');
     rec.onresult = (ev) => {
+      mark('R');
       let interim = '';
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
         const res = ev.results[i];
@@ -1086,22 +1133,29 @@
         }
         if (res.isFinal) finalText += voiceFix(t); else interim += t;
       }
-      lastText = finalText + voiceFix(interim);
+      // 区切らずに聞くときは、確定した文字が毎回はじめから届くことがあるので、届いた分で置きかえる
+      if (way === 'cont') {
+        let all = '';
+        for (let i = 0; i < ev.results.length; i++) all += ev.results[i][0].transcript;
+        finalText = '';
+        lastText = voiceFix(all);
+      } else lastText = finalText + voiceFix(interim);
       $('#voiceText').value = [before, lastText].filter(Boolean).join('、');
-      arm(1800);
+      arm(way === 'noint' ? 1200 : 1800);
     };
     rec.onerror = (ev) => {
       errName = ev.error || 'error';
-      track('voice_err', `${errName}|${voiceOk}${tries >= 1 ? `#${Math.floor(tries)}` : ''}`);
+      mark('X' + String(errName).slice(0, 2));
+      if (!rec.byUser) track('voice_err', `${errName}|${way}${n}`);
       setTimeout(finish, 600);
     };
-    rec.onend = finish;
+    rec.onend = () => { mark('E'); finish(); };
     rec.finish = finish;
     btn.classList.add('on');
     btn.setAttribute('aria-label', 'やめる');
     hint.textContent = '聞いています…　話し終わったら、もう一度マイクを押すと入ります';
-    arm(8000);
-    try { rec.start(); } catch (e) { errName = 'start'; track('voice_err', `start|${voiceOk}`); finish(); }
+    arm(way === 'noint' ? 10000 : 8000);
+    try { rec.start(); } catch (e) { errName = 'start'; mark('Xst'); track('voice_err', `start|${way}${n}`); finish(); }
   }
   const KB_HINT = `キーボードのマイクで話すこともできます（下の欄を押して話すと、少しして入ります${VOICE_IOS ? '、マイクがないときは iPhone の設定 → 一般 → キーボード で「音声入力」をオンにします' : ''}）`;
   function useKeyboardMic(pre) {
@@ -3837,7 +3891,7 @@
   });
   // ---------- 分析 ----------
   const FEATURE_NAMES = {
-    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', wish: '行きたいお店', win_comment: '勝利のひとこと', split: '割り勘', voice: '話して入力', voice_err: '話して入力（聞き取れず）', voice_reconnect: '話して入力（つなぎ直し）',
+    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', wish: '行きたいお店', win_comment: '勝利のひとこと', split: '割り勘', voice: '話して入力', voice_err: '話して入力（聞き取れず）', voice_reconnect: '話して入力（つなぎ直し）', voice_sr: '話して入力（聞き取りの記録）',
     body: '体の記録', review_img: 'ふりかえりの画像', csv_export: 'CSV 書き出し', csv_import: 'CSV 取り込み', news: 'お知らせを見る',
     settings: '設定を開く', fav_kinds: 'よく飲むお酒', theme: '見た目を変える',
   };
