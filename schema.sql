@@ -1671,3 +1671,36 @@ grant execute on function public.push_get_config() to service_role;
 grant execute on function public.push_set_config(text, jsonb) to service_role;
 grant execute on function public.push_drop(text[]) to service_role;
 grant execute on function public.push_targets(text, uuid, text) to service_role;
+
+-- SQL の準備状況に 17回目を足す
+create or replace function public.admin_setup_status()
+returns table (part integer, label text, ok boolean)
+language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  return query
+  select v.part, v.label, v.ok from (values
+    (1,  '記録とお店',                 to_regclass('public.drinks') is not null and to_regclass('public.shops') is not null),
+    (2,  '評価の履歴・公開ティア表',   to_regclass('public.shop_reviews') is not null and to_regclass('public.profiles') is not null),
+    (3,  '管理者メニュー',             to_regprocedure('public.admin_stats()') is not null),
+    (4,  '健康・翌日の体調',           to_regclass('public.day_conditions') is not null),
+    (5,  'ヘルスケアに送った量',       to_regclass('public.health_sent') is not null),
+    (6,  '0.5杯',                      exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'drinks' and c.column_name = 'cups' and c.data_type = 'numeric')),
+    (7,  '体の記録・退会',             to_regclass('public.body_logs') is not null and to_regprocedure('public.delete_my_account()') is not null),
+    (8,  '行きたいお店・好み',         to_regclass('public.wish_shops') is not null and exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'shops' and c.column_name = 'score_fav')),
+    (9,  'みんなの今日・勝った人',     to_regprocedure('public.community_stats()') is not null),
+    (10, '勝利のひとこと',             to_regclass('public.win_comments') is not null),
+    (11, '管理者メニューの強化',       to_regclass('public.announcements') is not null),
+    (12, '登録者の一覧',               to_regprocedure('public.admin_users()') is not null),
+    (13, '利用を止める・退会させる',   to_regclass('public.suspended_users') is not null),
+    (14, '管理者の操作の記録',         to_regclass('public.admin_log') is not null),
+    (15, '分析',                       to_regclass('public.app_events') is not null),
+    (16, '勝った人に いいね',          to_regclass('public.win_likes') is not null),
+    (17, 'スマホへの通知',             to_regclass('public.push_subs') is not null)
+  ) as v(part, label, ok)
+  order by v.part;
+end;
+$$;
+revoke all on function public.admin_setup_status() from public, anon;
+grant execute on function public.admin_setup_status() to authenticated;
