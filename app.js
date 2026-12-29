@@ -2,7 +2,7 @@
   'use strict';
 
   // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
-  const APP_V = '86';
+  const APP_V = '87';
   const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
   if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
 
@@ -811,7 +811,7 @@
     fillPlaceList();
     const r = parseVoice(text);
     const lines = r.shops.reduce((t, s) => t + s.lines.length, 0);
-    if (!lines) { if (!quiet) hint.textContent = 'お酒の名前がわかりませんでした。「ビール2杯」のように話してください'; return; }
+    if (!lines) { if (!quiet) hint.textContent = 'お酒の名前がわかりませんでした、「ビール2杯」のように話してください'; return; }
     if (quiet && text === lastApplied) return;
     lastApplied = text;
     const first = S.form.shops[0];
@@ -889,6 +889,7 @@
     return r;
   }
   function stopVoice() {
+    if (recState) recDone(true);
     const r = voiceRec;
     if (!r) return;
     r.byUser = true;
@@ -896,11 +897,134 @@
     // 終わりの合図が来なくても、1.5 秒で片づけてマイクを放す
     setTimeout(() => { if (r.finish) r.finish(); }, 1500);
   }
+  // ---------- 録音して文字にする（iPhone 用。Groq の無料枠を Edge Function「transcribe」経由で使う） ----------
+  // iPhone のブラウザの聞き取りは、開いてから 1 回しか文字を返さないので、録音は自分でして文字起こしに送る
+  const useRecorder = () => !!S.voiceServer && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && typeof window.MediaRecorder === 'function' && (VOICE_IOS || !SR);
+  let recState = null;
+  function refreshVoiceReady() {
+    if (!S.user) return Promise.resolve(false);
+    // 調べられなくても、ほかの読み込みは止めない
+    try {
+      return Promise.resolve(sb.rpc('voice_ready')).then((r) => { S.voiceServer = !!(r && !r.error && r.data); return S.voiceServer; }, () => false);
+    } catch (_) { return Promise.resolve(false); }
+  }
+  // 聞き間違いを減らすために、お酒の言い方と自分のお店の名前を先に渡す
+  function voicePrompt() {
+    fillPlaceList();
+    const places = placeCands.slice(0, 15).map((c) => c.name).join('、');
+    return `生中2杯とハイボール1杯、しみずで。レモンサワー、チューハイ、日本酒1合、焼酎の水割り、梅酒ロック、ワイン、ウイスキー、ノンアル。${places}`;
+  }
+  // 何も話していないときに、文字起こしが勝手に作る文
+  const VOICE_GHOST = /ご視聴|チャンネル登録|ありがとうございました$|字幕|^\W*$/;
+  function recDone(cancel) {
+    const r = recState;
+    if (!r || r.ending) return;
+    r.ending = true;
+    r.cancel = !!cancel;
+    clearTimeout(r.maxTimer);
+    cancelAnimationFrame(r.raf);
+    try { if (r.mr.state !== 'inactive') r.mr.stop(); else r.mr.onstop(); } catch (_) { r.mr.onstop(); }
+  }
+  async function recordListen() {
+    const hint = $('#voiceHint');
+    const btn = $('#voiceMic');
+    if (recState) { recDone(false); return; }
+    btn.classList.remove('ready');
+    hint.textContent = '準備しています…';
+    let stream = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch (_) { track('voice_err', 'rec-mic'); useKeyboardMic('マイクが使えませんでした、'); return; }
+    if ($('#voiceBox').hidden || $('#drinkSheet').hidden) { stream.getTracks().forEach((t) => t.stop()); return; }
+    const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
+    let mr;
+    try { mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined); } catch (_) {
+      stream.getTracks().forEach((t) => t.stop()); track('voice_err', 'rec-new'); useKeyboardMic(); return;
+    }
+    const r = { stream, mr, chunks: [], started: Date.now(), spoke: 0, quietSince: 0, maxTimer: 0, raf: 0, ctx: null };
+    recState = r;
+    const before = $('#voiceText').value.trim();
+    mr.ondataavailable = (e) => { if (e.data && e.data.size) r.chunks.push(e.data); };
+    mr.onstop = () => {
+      if (r.stopped) return;
+      r.stopped = true;
+      // マイクをすぐ放す
+      stream.getTracks().forEach((t) => t.stop());
+      if (r.ctx) r.ctx.close().catch(() => {});
+      if (recState === r) recState = null;
+      btn.classList.remove('on');
+      btn.setAttribute('aria-label', '話す');
+      if (r.cancel) return;
+      const blob = new Blob(r.chunks, { type: mr.mimeType || type || 'audio/mp4' });
+      sendRecording(blob, before);
+    };
+    // 話し終わって 1.5 秒黙ったら止める（音の大きさで見る。見られない端末は、マイクを押すか 15 秒で止める）
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (Ctx) {
+        r.ctx = new Ctx();
+        if (r.ctx.state === 'suspended') r.ctx.resume().catch(() => {});
+        const an = r.ctx.createAnalyser();
+        an.fftSize = 1024;
+        r.ctx.createMediaStreamSource(stream).connect(an);
+        const buf = new Uint8Array(an.fftSize);
+        const tick = () => {
+          if (r.ending) return;
+          an.getByteTimeDomainData(buf);
+          let peak = 0;
+          for (let i = 0; i < buf.length; i++) peak = Math.max(peak, Math.abs(buf[i] - 128));
+          const now = Date.now();
+          if (peak > 14) { r.spoke = r.spoke || now; r.quietSince = 0; } else if (r.spoke && !r.quietSince) r.quietSince = now;
+          if (r.spoke && r.quietSince && now - r.quietSince > 1500 && now - r.spoke > 600) { recDone(false); return; }
+          r.raf = requestAnimationFrame(tick);
+        };
+        r.raf = requestAnimationFrame(tick);
+      }
+    } catch (_) { r.ctx = null; }
+    r.maxTimer = setTimeout(() => recDone(false), 15000);
+    mr.start(250);
+    btn.classList.add('on');
+    btn.setAttribute('aria-label', 'やめる');
+    hint.textContent = '聞いています…　話し終わったら、もう一度マイクを押すと入ります';
+  }
+  async function sendRecording(blob, before) {
+    const hint = $('#voiceHint');
+    if (blob.size < 1500) { hint.textContent = '聞き取れませんでした、もう一度マイクを押して話してください'; return; }
+    hint.textContent = '文字にしています…';
+    const fd = new FormData();
+    fd.append('audio', blob, /webm/.test(blob.type) ? 'voice.webm' : 'voice.m4a');
+    fd.append('prompt', voicePrompt());
+    let out = null;
+    try {
+      const { data: { session } } = await sb.auth.getSession();
+      const res = await fetch(`${cfg.url}/functions/v1/transcribe`, {
+        method: 'POST', headers: { Authorization: `Bearer ${session ? session.access_token : ''}`, apikey: cfg.key }, body: fd,
+      });
+      out = await res.json().catch(() => ({ error: `http_${res.status}` }));
+    } catch (_) { out = { error: 'net' }; }
+    if ($('#drinkSheet').hidden) return;
+    if (!out || out.error) {
+      const e = out ? out.error : 'none';
+      track('voice_err', `rec-${e}`);
+      if (e === 'not_ready' || e === 'bad_key') { S.voiceServer = false; hint.textContent = '今は文字にできません、マイクをもう一度押すか、下の欄に書いてください'; return; }
+      if (e === 'limit') { useKeyboardMic('今日はたくさん使ったので、'); return; }
+      if (e === 'busy') { hint.textContent = '混み合っています、少し待ってもう一度マイクを押してください'; return; }
+      if (e === 'net') { hint.textContent = '電波が弱いようです、つながるところでもう一度マイクを押してください'; return; }
+      hint.textContent = '文字にできませんでした、もう一度マイクを押してください';
+      return;
+    }
+    const text = String(out.text || '').trim();
+    if (!text || VOICE_GHOST.test(text)) { hint.textContent = '聞き取れませんでした、もう一度マイクを押して話してください'; return; }
+    $('#voiceText').value = [before, voiceFix(text)].filter(Boolean).join('、');
+    voiceOk++;
+    applyVoice();
+  }
   function voiceListen(attempt, auto) {
     const hint = $('#voiceHint');
     const btn = $('#voiceMic');
     const tries = Number(attempt) || 0;
     if (voiceRec) { stopVoice(); return; }
+    if (useRecorder()) { recordListen(); return; }
     if (!SR) { useKeyboardMic(); return; }
     btn.classList.remove('ready');
     // 前の聞き取りが少しでも残っていたら放してから、少し間をあけて始める
@@ -938,15 +1062,15 @@
       // 確定しないまま終わる端末もあるので、途中までの文字も使う
       if (finalText || lastText) { voiceOk++; applyVoice(); return; }
       if (!errName || rec.byUser || errName === 'no-speech') {
-        if (/聞いています/.test(hint.textContent)) useKeyboardMic('聞き取れませんでした。');
+        if (/聞いています/.test(hint.textContent)) useKeyboardMic('聞き取れませんでした、');
         return;
       }
-      if (/not-allowed|service-not-allowed/.test(errName)) { micReady = false; useKeyboardMic('マイクが使えませんでした。'); return; }
+      if (/not-allowed|service-not-allowed/.test(errName)) { micReady = false; useKeyboardMic('マイクが使えませんでした、'); return; }
       if (/aborted|audio-capture|network/.test(errName) && tries < 2) {
         setTimeout(() => { if (!$('#voiceBox').hidden && !voiceRec) voiceListen(Math.floor(tries) + 1); }, 600);
         return;
       }
-      hint.textContent = '聞き取れませんでした。もう一度マイクを押すか、下の欄を押してキーボードのマイクで話してください';
+      hint.textContent = '聞き取れませんでした、もう一度マイクを押すか、下の欄を押してキーボードのマイクで話してください';
     };
     rec.onresult = (ev) => {
       let interim = '';
@@ -979,7 +1103,7 @@
     arm(8000);
     try { rec.start(); } catch (e) { errName = 'start'; track('voice_err', `start|${voiceOk}`); finish(); }
   }
-  const KB_HINT = `下の欄を押して、キーボードのマイクで話すこともできます。話し終わると、少しして入ります${VOICE_IOS ? '（マイクがないときは、iPhone の設定 → 一般 → キーボード で「音声入力」をオンにします）' : ''}`;
+  const KB_HINT = `キーボードのマイクで話すこともできます（下の欄を押して話すと、少しして入ります${VOICE_IOS ? '、マイクがないときは iPhone の設定 → 一般 → キーボード で「音声入力」をオンにします' : ''}）`;
   function useKeyboardMic(pre) {
     $('#voiceHint').textContent = `${pre || ''}${KB_HINT}`;
     $('#voiceText').focus();
@@ -998,6 +1122,7 @@
     $('#voiceMic').hidden = !SR;
     lastApplied = '';
     if (box.hidden) { stopVoice(); return; }
+    if (useRecorder()) { $('#voiceMic').hidden = false; recordListen(); return; }
     // iPhone は先にマイクを確かめると、そのあとの聞き取りでマイクを取れないことがあるので、押したその場で聞き始める
     if (VOICE_IOS) micReady = true;
     if (!SR) { useKeyboardMic(); return; }
@@ -1008,7 +1133,7 @@
     if (ok) {
       hint.textContent = 'マイクを押して、飲んだものを話してください';
       $('#voiceMic').classList.add('ready');
-    } else useKeyboardMic('マイクが使えませんでした。');
+    } else useKeyboardMic('マイクが使えませんでした、');
   });
   $('#voiceMic').addEventListener('click', () => voiceListen(0));
   $('#voiceApply').addEventListener('click', () => { clearTimeout(voiceTimer); lastApplied = ''; applyVoice(false); });
@@ -1288,6 +1413,7 @@
       S.loaded = true;
       mergeOutbox();
       renderAll();
+      setTimeout(refreshVoiceReady, 0);
     } catch (e) {
       let cache = null;
       try { cache = JSON.parse(localStorage.getItem(cacheKey()) || 'null'); } catch (_) { cache = null; }
@@ -3320,7 +3446,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
-    { id: '2026-12-29-10', title: '話して入力', body: ['記録の画面の上にある「話して入力」で、飲んだものを話すと入ります', 'マイクを押して話し、話し終わったらもう一度押すと入ります（黙ると自動で止まります）', '「生中2杯とハイボール1杯、しみずで」「日本酒2合、8時から」のように話します', '「そのあと○○で」と話すと、はしご酒として2軒目に入ります', '入るだけで保存はされません。内容を見て「記録する」を押してください'] },
+    { id: '2026-12-29-10', title: '話して入力', body: ['記録の画面の上にある「話して入力」で、飲んだものを話すと入ります', 'マイクを押して話し、話し終わったらもう一度押すと入ります（黙ると自動で止まります）', '何回でも続けて話せて、2回目からは前の続きに足されます', '「生中2杯とハイボール1杯、しみずで」「日本酒2合、8時から」のように話します', '「そのあと○○で」と話すと、はしご酒として2軒目に入ります', '入るだけで保存はされないので、内容を見て「記録する」を押してください'] },
     { id: '2026-12-29-9', title: '割り勘', body: ['お店ごとに金額・払った人・いた人を入れると、だれがだれにいくら渡すかが出ます', 'その日の画面のいちばん下の「割り勘を計算する」か、設定の「割り勘」から開けます', '途中の店だけ来た人や先に帰った人は、そのお店の「いた人」から外します', '結果はコピーして LINE などに貼れます'] },
     { id: '2026-12-29-8', title: 'みんなの行きたいお店', body: ['お店タブのいちばん下に、みんなが行きたいお店を多い順に出しました', '「＋ 行きたい」で、自分の行きたいお店に足せます', 'だれが入れたかとメモは出ず、人数だけが出ます', '出したくないときは、設定の「表示名と公開」で外せます'] },
     { id: '2026-12-29-7', title: '画面の整理', body: ['健康タブの体調と量の関係を1枚にまとめ、週ごとの量は集計タブに移しました', '性別・体重・休肝日の目標は、設定の「記録」か健康タブのいちばん下から変えられます', '集計タブは自分の数字を先に出し、「みんなの今日」をいちばん下にしました', '記録の「軒数」は、お酒の下の「＋ はしご酒」から足す形にしました'] },
@@ -3837,11 +3963,28 @@
             + `<small>${d.getMonth() + 1}/${d.getDate()} ${hm(d)}・${esc(r.admin_email || '')}</small></div>`; }).join('') + '</div>'
           : '<p class="empty card">まだありません</p>';
       }).catch((e) => { $('#adminLogs').innerHTML = /schema\.sql/.test(String(e && e.message)) ? adminFail(new Error('Supabase で schema.sql の全文を実行すると見られます')) : adminFail(e); }),
+      refreshVoiceReady().then((on) => {
+        $('#voiceKeyState').textContent = on ? '入っています（iPhone は録音して文字にします）' : 'まだ入っていません（iPhone は開いて1回だけ話せます）';
+      }),
       adminRpc('admin_setup_status').then((rows) => {
         setup.innerHTML = rows.map((r) => `<div class="setup-row${r.ok ? ' ok' : ''}"><b>${esc(r.label)}</b><em>${r.ok ? '実行済み' : 'まだ'}</em></div>`).join('');
       }).catch((e) => { setup.innerHTML = adminFail(e); }),
     ]);
   }
+  // 話して入力の文字起こしの鍵（管理者だけ。入れた鍵は画面に出さない）
+  async function saveVoiceKey(del) {
+    const inp = $('#voiceKeyInput');
+    const v = del ? '' : inp.value.trim();
+    if (!del && !/^gsk_\S{20,}$/.test(v)) { $('#voiceKeyState').textContent = 'gsk_ で始まる鍵を貼ってください'; return; }
+    if (del && !confirm('文字起こしの鍵を消しますか？\niPhone は開いて1回だけ話せる状態に戻ります')) return;
+    const { data, error } = await sb.rpc('admin_set_voice_key', { p_key: v });
+    if (error) { $('#voiceKeyState').textContent = msg(error); return; }
+    inp.value = '';
+    S.voiceServer = !!data;
+    $('#voiceKeyState').textContent = data ? '入れました（iPhone は録音して文字にします）' : '消しました';
+  }
+  $('#voiceKeySave').addEventListener('click', () => saveVoiceKey(false));
+  $('#voiceKeyDel').addEventListener('click', () => saveVoiceKey(true));
   // 登録者の一覧
   let adminUserRows = [];
   const dOr = (v) => { if (!v) return 'なし'; const d = new Date(v); return `${d.getFullYear() === new Date().getFullYear() ? '' : d.getFullYear() + '/'}${d.getMonth() + 1}/${d.getDate()}`; };

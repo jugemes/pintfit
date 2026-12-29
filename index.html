@@ -618,6 +618,11 @@
     <div data-admin-pane="setup" hidden>
       <h4 class="admin-h">SQL の準備状況</h4>
       <div id="adminSetup" class="card admin-setup"></div>
+      <h4 class="admin-h">話して入力の文字起こし</h4>
+      <p class="hint">iPhone で続けて話せるように、声を Groq（無料）で文字にするので、console.groq.com にログインして「API Keys」で作った鍵を貼ってください（カードの登録はいりません）</p>
+      <p id="voiceKeyState" class="hint"></p>
+      <label class="field"><span>Groq の API キー</span><input type="password" id="voiceKeyInput" autocomplete="off" spellcheck="false" placeholder="gsk_…"></label>
+      <div class="admin-actions"><button type="button" class="btn primary" id="voiceKeySave">入れる</button><button type="button" class="btn" id="voiceKeyDel">消す</button></div>
     </div>
     <p id="adminMsg" class="msg" role="alert"></p>
     <button type="button" class="btn wide" id="adminReload">再読み込み</button>
@@ -681,6 +686,6 @@
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=1"></script>
-<script src="app.js?v=86"></script>
+<script src="app.js?v=87"></script>
 </body>
 </html>

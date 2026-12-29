@@ -1848,6 +1848,86 @@ revoke all on function public.community_wishes() from public, anon;
 grant execute on function public.community_wishes() to authenticated;
 
 -- =========================================================
+-- 話して入力の文字起こし（Groq の無料枠）
+-- 鍵はアプリからは誰も読めない。Edge Function「transcribe」だけが使う
+-- =========================================================
+create table if not exists public.app_secrets (
+  name        text primary key,
+  value       text not null,
+  updated_at  timestamptz not null default now()
+);
+alter table public.app_secrets enable row level security;
+revoke all on public.app_secrets from anon, authenticated;
+
+-- 1人1日の回数（無料枠を使い切らないように）
+create table if not exists public.voice_usage (
+  user_id  uuid not null references auth.users(id) on delete cascade,
+  day      date not null,
+  n        integer not null default 0,
+  primary key (user_id, day)
+);
+alter table public.voice_usage enable row level security;
+revoke all on public.voice_usage from anon, authenticated;
+grant select on public.voice_usage to authenticated;
+drop policy if exists "voice_usage_own" on public.voice_usage;
+create policy "voice_usage_own" on public.voice_usage for select to authenticated using ((select auth.uid()) = user_id);
+drop policy if exists "voice_usage_mfa" on public.voice_usage;
+create policy "voice_usage_mfa" on public.voice_usage as restrictive for all to authenticated using (public.mfa_ok()) with check (public.mfa_ok());
+
+-- 文字起こしが使えるか（鍵が入っているか）
+create or replace function public.voice_ready()
+returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select exists (select 1 from public.app_secrets s where s.name = 'groq_key' and s.value <> '');
+$$;
+revoke all on function public.voice_ready() from public, anon;
+grant execute on function public.voice_ready() to authenticated;
+
+-- 管理者が鍵を入れる・消す（空で消す）
+create or replace function public.admin_set_voice_key(p_key text)
+returns boolean
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  if coalesce(btrim(p_key), '') = '' then
+    delete from public.app_secrets where name = 'groq_key';
+    perform public.admin_log_add('文字起こしの鍵を消す', 'Groq');
+    return false;
+  end if;
+  insert into public.app_secrets (name, value, updated_at) values ('groq_key', btrim(p_key), now())
+  on conflict (name) do update set value = excluded.value, updated_at = now();
+  perform public.admin_log_add('文字起こしの鍵を入れる', 'Groq');
+  return true;
+end;
+$$;
+revoke all on function public.admin_set_voice_key(text) from public, anon;
+grant execute on function public.admin_set_voice_key(text) to authenticated;
+
+-- Edge Function から呼ぶ：回数を1つ数えて、使ってよければ鍵を返す（利用停止の人・1日100回を超えた人には返さない）
+create or replace function public.voice_begin(p_user uuid)
+returns text
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  k text;
+  cnt integer;
+begin
+  if exists (select 1 from public.suspended_users s where s.user_id = p_user) then return null; end if;
+  select s.value into k from public.app_secrets s where s.name = 'groq_key';
+  if k is null or k = '' then return null; end if;
+  insert into public.voice_usage (user_id, day, n) values (p_user, (now() at time zone 'Asia/Tokyo')::date, 1)
+  on conflict (user_id, day) do update set n = public.voice_usage.n + 1
+  returning n into cnt;
+  if cnt > 100 then return 'limit'; end if;
+  return k;
+end;
+$$;
+revoke all on function public.voice_begin(uuid) from public, anon, authenticated;
+grant execute on function public.voice_begin(uuid) to service_role;
+
+-- =========================================================
 -- SQL の準備状況（管理者メニューに出す）
 -- =========================================================
 
@@ -1871,7 +1951,8 @@ begin
                                            and position('試しの通知' in coalesce(pg_get_functiondef(to_regprocedure('public.push_targets(text,uuid,text)')), '')) > 0),
     (7, '管理者メニュー',                 to_regclass('public.announcements') is not null and to_regclass('public.suspended_users') is not null
                                            and to_regclass('public.admin_log') is not null and to_regclass('public.app_events') is not null),
-    (8, '退会',                           to_regprocedure('public.delete_my_account()') is not null)
+    (8, '退会',                           to_regprocedure('public.delete_my_account()') is not null),
+    (9, '話して入力（文字起こし）',       to_regprocedure('public.voice_begin(uuid)') is not null and to_regclass('public.voice_usage') is not null)
   ) as v(part, label, ok)
   order by v.part;
 end;
