@@ -2,7 +2,7 @@
   'use strict';
 
   // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
-  const APP_V = '77';
+  const APP_V = '78';
   const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
   if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
 
@@ -645,6 +645,217 @@
     });
   }
 
+
+
+  // ---------- 話して入力（「生中2杯とハイボール1杯、しみずで」を記録の画面に入れる） ----------
+  // 保存はしない。入った内容を見て「記録する」を押してもらう
+  const VOICE_KINDS = [
+    ['クラフトビール', ['クラフトビール', 'クラフト', 'IPA']],
+    ['ノンアル', ['ノンアルコール', 'ノンアル']],
+    ['ハイボール', ['ハイボール', 'ハイボ', '角ハイ']],
+    ['サワー', ['レモンサワー', 'チューハイ', '酎ハイ', 'サワー', 'ホッピー']],
+    ['果実酒', ['果実酒', '梅酒', 'あんず酒', '杏酒', 'ゆず酒', '柚子酒']],
+    ['日本酒', ['日本酒', '冷酒', '熱燗', 'ぬる燗', '地酒', '純米', '吟醸']],
+    ['ワイン', ['赤ワイン', '白ワイン', 'ワイン', 'スパークリング', 'シャンパン']],
+    ['焼酎', ['芋焼酎', '麦焼酎', '焼酎', '泡盛']],
+    ['ウイスキー', ['ウイスキー', 'ウィスキー', 'バーボン', 'スコッチ']],
+    ['ブランデー', ['ブランデー', 'コニャック']],
+    ['テキーラ', ['テキーラ']],
+    ['ビール', ['生ビール', '瓶ビール', '黒ビール', 'ビール', 'ラガー', '生']],
+  ];
+  const VOICE_SIZE_WORDS = { 'フルボトル': ['ボトル'], 'シングル': ['ワンショット'], 'ショット': ['ショット'] };
+  const COUNT_UNIT = '(?:杯|はい|ばい|ぱい|本|缶|合|つ|個|グラス|ジョッキ|ショット|瓶|びん)';
+  function kanjiNum(s) {
+    const d = { '〇': 0, '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9 };
+    return s.replace(/[一二三四五六七八九十]+(?=[杯合本缶つ個時分半はばぱ])/g, (m) => {
+      if (!m.includes('十')) return m.split('').map((c) => d[c]).join('');
+      const [a, b] = m.split('十');
+      return String((a ? d[a] : 1) * 10 + (b ? d[b] : 0));
+    }).replace(/ひとつ/g, '1つ').replace(/ふたつ/g, '2つ').replace(/みっつ/g, '3つ').replace(/よっつ/g, '4つ').replace(/いつつ/g, '5つ');
+  }
+  function voiceKind(seg) {
+    let best = null;
+    VOICE_KINDS.forEach(([kind, words]) => words.forEach((w) => {
+      const i = seg.indexOf(w);
+      if (i >= 0 && (!best || w.length > best.w.length)) best = { kind, w, i };
+    }));
+    return best;
+  }
+  function voiceSize(kind, seg) {
+    const ml = seg.match(/(\d{2,4})\s*(?:ml|ミリ|cc|ＣＣ)/i);
+    if (ml) return { ml: Number(ml[1]), custom: !sizesFor(kind).some((sz) => sz.ml === Number(ml[1])) };
+    // 「2合」は 1合×2杯 として読む
+    const go = sizesFor(kind).find((sz) => sz.label === '1合');
+    if (go && /\d+(?:\.\d+)?\s*合(?!瓶)/.test(seg)) return { ml: go.ml, custom: false };
+    let best = null;
+    sizesFor(kind).forEach((sz) => {
+      const words = sz.label.split('・').concat(VOICE_SIZE_WORDS[sz.label] || []);
+      sz.label.split('・').forEach((t) => { if (/ジョッキ$/.test(t)) words.push(t.replace(/ジョッキ$/, '')); });
+      words.forEach((w) => {
+        if (!w || /^\d合$/.test(w)) return;
+        // 「中」「大」など1文字は、生中・中生・中ジョッキのような形のときだけ
+        if (w.length === 1 && !new RegExp(`生${w}|${w}生|${w}ジョッキ|^${w}$|${w}(?=\\d|${COUNT_UNIT})`).test(seg)) return;
+        if (seg.includes(w) && (!best || w.length > best.w.length)) best = { w, ml: sz.ml };
+      });
+    });
+    return best ? { ml: best.ml, custom: false } : null;
+  }
+  function voiceCount(seg) {
+    const s = seg.replace(/(\d{2,4})\s*(?:ml|ミリ|cc)/ig, '').replace(/\d{1,2}\s*時(?:\s*\d{1,2}\s*分|半)?/g, '');
+    let m = s.match(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*${COUNT_UNIT}\\s*(半)?`));
+    if (m) return Number(m[1]) + (m[2] ? 0.5 : 0);
+    if (/半分|はんぶん/.test(s)) return 0.5;
+    m = s.match(/(\d{1,2})\s*$/);
+    return m ? Number(m[1]) : null;
+  }
+  function voiceTime(seg) {
+    const m = seg.match(/(\d{1,2})\s*時(?:\s*(\d{1,2})\s*分|(半))?/);
+    if (!m) return null;
+    let h = Number(m[1]);
+    const mi = m[2] ? Number(m[2]) : m[3] ? 30 : 0;
+    // 飲むのは夜が多いので、「8時」は20時として読む（朝・午前と言ったときと、0〜4時はそのまま）
+    if (h >= 5 && h <= 11 && !/朝|午前/.test(seg)) h += 12;
+    if (h > 28 || mi > 59) return null;
+    return `${pad(h)}:${pad(mi)}`;
+  }
+  const NOT_PLACE = /ジョッキ|杯|缶|瓶|グラス|合|ボトル|ショット|ロック|ストレート|割り|ソーダ|\d/;
+  function voicePlace(seg, toks) {
+    const t = seg.match(/§(\d+)§/);
+    if (t) return toks[Number(t[1])];
+    // 「しみずで生中」のように前にあるときと、「生中2杯 しみずで」のように最後にあるとき
+    const m = seg.match(/^(?:次は|次に)?\s*(.{1,20}?)\s*(?:で|にて)(?:飲んだ|のんだ|飲みました)?/);
+    const e = seg.match(/(?:^|\s)([^\s]{1,20}?)\s*(?:で|にて)(?:飲んだ|のんだ|飲みました)?$/);
+    const cand = [m && m[1], e && e[1]].map((x) => String(x || '').replace(/^(?:お店の|店の)/, '').trim())
+      .find((x) => x && !(x.length === 1 && x !== '家') && !NOT_PLACE.test(x) && !voiceKind(x));
+    if (!cand) return null;
+    const p = cand;
+    return /^(?:家|うち|自宅)$/.test(p) ? '自宅' : p;
+  }
+  function parseVoice(text) {
+    let src = kanjiNum(String(text || '').normalize('NFKC')).replace(/\s+/g, ' ').trim();
+    // 知っているお店の名前は先に印に置きかえる（名前の中の「と」で切らないように）
+    const toks = [];
+    placeCands.slice().sort((a, b) => b.name.length - a.name.length).forEach((c) => {
+      const n = c.name.normalize('NFKC');
+      if (n.length >= 2 && src.includes(n)) { src = src.split(n).join(`§${toks.length}§`); toks.push(c.name); }
+    });
+    const back = (x) => x.replace(/§(\d+)§/g, (_, i) => toks[Number(i)]);
+    const segs = src.split(/[、,。.!?！？]|(?:そのあと|それから|あとは|あと)|と(?=\s*[^\s\d])/).map((x) => x.trim()).filter(Boolean);
+    const shops = [{ place: '', time: '', lines: [] }];
+    const left = [];
+    segs.forEach((seg) => {
+      let cur = shops[shops.length - 1];
+      const place = voicePlace(seg, toks);
+      const kind = voiceKind(seg.replace(/§\d+§/g, ''));
+      const time = voiceTime(seg);
+      if (place && !kind) {
+        // 2つ目のお店（前のお店にお酒が入っていたら、はしご酒として次へ）
+        if (cur.place && cur.lines.length) { cur = { place: '', time: '', lines: [] }; shops.push(cur); }
+        cur.place = place;
+        if (time) cur.time = time;
+        return;
+      }
+      if (place && kind) {
+        if (cur.place && cur.lines.length && keyOf(cur.place) !== keyOf(place)) { cur = { place: '', time: '', lines: [] }; shops.push(cur); }
+        cur.place = place;
+      }
+      if (time) cur.time = time;
+      const cnt = voiceCount(seg);
+      if (kind) {
+        const base = lineFor(kind.kind);
+        const size = voiceSize(kind.kind, seg);
+        cur.lines.push({ ...base, ...(size || {}), cups: cnt || 1 });
+        return;
+      }
+      // お酒の名前がないときは、前のお酒の量・杯数の言い足しとして読む
+      const prev = cur.lines[cur.lines.length - 1];
+      const size = prev ? voiceSize(prev.kind, seg) : null;
+      if (prev && (size || cnt)) { if (size) Object.assign(prev, size); if (cnt) prev.cups = cnt; return; }
+      if (!time) left.push(back(seg));
+    });
+    return { shops: shops.filter((s) => s.lines.length || s.place), left };
+  }
+  function voiceSummary(r) {
+    const lineText = (ln) => {
+      const sz = sizesFor(ln.kind).find((s) => s.ml === ln.ml);
+      return `${ln.kind} ${sz && !ln.custom ? sz.label : fmtMl(ln.ml)}×${ln.cups}`;
+    };
+    return r.shops.map((s) => [s.place, s.time, s.lines.map(lineText).join('、')].filter(Boolean).join('　')).join(' ／ ');
+  }
+  function applyVoice() {
+    const text = $('#voiceText').value.trim();
+    const hint = $('#voiceHint');
+    if (!text) { hint.textContent = '飲んだものを話すか、書いてください'; return; }
+    fillPlaceList();
+    const r = parseVoice(text);
+    const lines = r.shops.reduce((t, s) => t + s.lines.length, 0);
+    if (!lines) { hint.textContent = 'お酒の名前がわかりませんでした。「ビール2杯」のように話してください'; return; }
+    const first = S.form.shops[0];
+    const shops = r.shops.slice(0, MAX_HOPS).map((s, i) => ({
+      place: s.place || (i === 0 ? first.place : ''),
+      time: s.time || (i === 0 ? first.time : addHour(first.time, i)),
+      lines: s.lines.length ? s.lines : [defaultLine()],
+    }));
+    S.form.shops = shops;
+    renderForm();
+    hint.innerHTML = `入れました：${esc(voiceSummary(r))}${r.left.length ? `<br>わからなかったところ：${esc(r.left.join('、'))}` : ''}<br>違うところは下で直して「記録する」を押してください`;
+    track('voice', String(lines));
+  }
+
+  // iPhone の Safari などで使える音声認識。使えないときは、キーボードのマイクで話してもらう
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let voiceRec = null;
+  function voiceListen() {
+    const hint = $('#voiceHint');
+    const btn = $('#voiceMic');
+    if (voiceRec) { voiceRec.stop(); return; }
+    if (!SR) { useKeyboardMic(); return; }
+    try {
+      voiceRec = new SR();
+    } catch (_) { voiceRec = null; useKeyboardMic(); return; }
+    voiceRec.lang = 'ja-JP';
+    voiceRec.interimResults = true;
+    voiceRec.continuous = false;
+    const before = $('#voiceText').value.trim();
+    let finalText = '';
+    voiceRec.onresult = (ev) => {
+      let interim = '';
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const t = ev.results[i][0].transcript;
+        if (ev.results[i].isFinal) finalText += t; else interim += t;
+      }
+      $('#voiceText').value = [before, finalText + interim].filter(Boolean).join('、');
+    };
+    voiceRec.onerror = (ev) => {
+      if (/not-allowed|service-not-allowed/.test(ev.error)) useKeyboardMic('マイクが使えませんでした。');
+      else if (ev.error === 'no-speech') hint.textContent = '聞き取れませんでした。もう一度マイクを押してください';
+      else hint.textContent = '聞き取れませんでした';
+    };
+    voiceRec.onend = () => {
+      voiceRec = null;
+      btn.classList.remove('on');
+      btn.setAttribute('aria-label', '話す');
+      if (finalText) applyVoice();
+    };
+    btn.classList.add('on');
+    btn.setAttribute('aria-label', 'やめる');
+    hint.textContent = '聞いています…　話し終わると入ります';
+    try { voiceRec.start(); } catch (_) { voiceRec = null; btn.classList.remove('on'); useKeyboardMic(); }
+  }
+  function useKeyboardMic(pre) {
+    $('#voiceHint').textContent = `${pre || ''}下の欄を押して、キーボードのマイクで話してください。話し終わったら「入れる」を押します`;
+    $('#voiceText').focus();
+  }
+  $('#voiceOpen').addEventListener('click', () => {
+    const box = $('#voiceBox');
+    box.hidden = !box.hidden;
+    if (!box.hidden) {
+      $('#voiceHint').textContent = SR ? 'マイクを押して、飲んだものを話してください' : '下の欄を押して、キーボードのマイクで話してください';
+      if (SR) voiceListen(); else $('#voiceText').focus();
+    } else if (voiceRec) voiceRec.stop();
+  });
+  $('#voiceMic').addEventListener('click', voiceListen);
+  $('#voiceApply').addEventListener('click', applyVoice);
 
   // ---------- 割り勘（お店ごとに払った人と参加した人から、だれがだれに渡すかを出す） ----------
   const SPLIT_KEY = 'pintfit.split';
@@ -1524,6 +1735,11 @@
     $('#drinkSave').textContent = rec ? '保存' : '記録する';
     $('#drinkDelete').hidden = !rec;
     fillPlaceList();
+    // 話して入力は、新しく記録するときだけ
+    $('#voiceWrap').hidden = !!rec;
+    $('#voiceBox').hidden = true;
+    $('#voiceText').value = '';
+    $('#voiceHint').textContent = '';
     if (rec) {
       $('#dDate').value = rec._day;
       $('#dNote').value = rec.note || '';
@@ -2948,6 +3164,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2026-12-29-10', title: '話して入力', body: ['記録の画面の上にある「話して入力」で、飲んだものを話すと入ります', '「生中2杯とハイボール1杯、しみずで」「日本酒2合、8時から」のように話します', '「そのあと○○で」と話すと、はしご酒として2軒目に入ります', '入るだけで保存はされません。内容を見て「記録する」を押してください'] },
     { id: '2026-12-29-9', title: '割り勘', body: ['お店ごとに金額・払った人・いた人を入れると、だれがだれにいくら渡すかが出ます', 'その日の画面のいちばん下の「割り勘を計算する」か、設定の「割り勘」から開けます', '途中の店だけ来た人や先に帰った人は、そのお店の「いた人」から外します', '結果はコピーして LINE などに貼れます'] },
     { id: '2026-12-29-8', title: 'みんなの行きたいお店', body: ['お店タブのいちばん下に、みんなが行きたいお店を多い順に出しました', '「＋ 行きたい」で、自分の行きたいお店に足せます', 'だれが入れたかとメモは出ず、人数だけが出ます', '出したくないときは、設定の「表示名と公開」で外せます'] },
     { id: '2026-12-29-7', title: '画面の整理', body: ['健康タブの体調と量の関係を1枚にまとめ、週ごとの量は集計タブに移しました', '性別・体重・休肝日の目標は、設定の「記録」か健康タブのいちばん下から変えられます', '集計タブは自分の数字を先に出し、「みんなの今日」をいちばん下にしました', '記録の「軒数」は、お酒の下の「＋ はしご酒」から足す形にしました'] },
@@ -3197,6 +3414,7 @@
         'その日の記録の「＋1」で、同じお酒をもう1杯足せます',
         'お店の名前は、前に行ったところから選べます',
         '電波がない場所でも記録でき、つながったら送ります',
+        '記録の画面の「話して入力」で、「生中2杯とハイボール1杯、しみずで」のように話すと入ります',
       ], go('record', '記録する'))
       + sec('カレンダー', [
         'マスは純アルコール120g（ビール3L）でいっぱいになります',
@@ -3337,7 +3555,7 @@
   });
   // ---------- 分析 ----------
   const FEATURE_NAMES = {
-    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', wish: '行きたいお店', win_comment: '勝利のひとこと', split: '割り勘',
+    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', wish: '行きたいお店', win_comment: '勝利のひとこと', split: '割り勘', voice: '話して入力',
     body: '体の記録', review_img: 'ふりかえりの画像', csv_export: 'CSV 書き出し', csv_import: 'CSV 取り込み', news: 'お知らせを見る',
     settings: '設定を開く', fav_kinds: 'よく飲むお酒', theme: '見た目を変える',
   };
