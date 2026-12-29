@@ -2012,3 +2012,173 @@ end;
 $$;
 revoke all on function public.admin_setup_status() from public, anon;
 grant execute on function public.admin_setup_status() to authenticated;
+
+-- =========================================================
+-- 追加（20回目）：飲んでいる間の水のリマインド
+-- その日に飲みはじめてから決まった分ごとに届く。最後の記録から2時間たつと止まる
+-- ここから下も、何度実行してもエラーになりません
+-- =========================================================
+
+alter table public.push_subs add column if not exists water_on  boolean not null default true;
+alter table public.push_subs add column if not exists water_min integer not null default 60;
+do $$ begin
+  alter table public.push_subs add constraint push_subs_water_min_chk check (water_min in (30, 45, 60, 90));
+exception when duplicate_object then null; end $$;
+
+create or replace function public.push_subscribe(p_endpoint text, p_p256dh text, p_auth text, p_device text default null)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare r public.push_subs%rowtype;
+begin
+  if auth.uid() is null or not public.mfa_ok() then raise exception 'not_allowed'; end if;
+  if p_endpoint !~ '^https://' then raise exception 'bad_endpoint'; end if;
+  select * into r from public.push_subs s where s.user_id = auth.uid() and s.endpoint <> p_endpoint order by s.created_at limit 1;
+  insert into public.push_subs (user_id, endpoint, p256dh, auth, device, like_on, win_on, ann_on, morning_on, morning_at, night_on, night_at, month_on, water_on, water_min)
+  values (auth.uid(), p_endpoint, p_p256dh, p_auth, left(p_device, 20),
+          coalesce(r.like_on, true), coalesce(r.win_on, false), coalesce(r.ann_on, true),
+          coalesce(r.morning_on, true), coalesce(r.morning_at, '09:00'), coalesce(r.night_on, false), coalesce(r.night_at, '23:00'), coalesce(r.month_on, true), coalesce(r.water_on, true), coalesce(r.water_min, 60))
+  on conflict (endpoint) do update
+    set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, device = excluded.device,
+        like_on    = case when public.push_subs.user_id = excluded.user_id then public.push_subs.like_on    else excluded.like_on end,
+        win_on     = case when public.push_subs.user_id = excluded.user_id then public.push_subs.win_on     else excluded.win_on end,
+        ann_on     = case when public.push_subs.user_id = excluded.user_id then public.push_subs.ann_on     else excluded.ann_on end,
+        morning_on = case when public.push_subs.user_id = excluded.user_id then public.push_subs.morning_on else excluded.morning_on end,
+        morning_at = case when public.push_subs.user_id = excluded.user_id then public.push_subs.morning_at else excluded.morning_at end,
+        night_on   = case when public.push_subs.user_id = excluded.user_id then public.push_subs.night_on   else excluded.night_on end,
+        night_at   = case when public.push_subs.user_id = excluded.user_id then public.push_subs.night_at   else excluded.night_at end,
+        month_on   = case when public.push_subs.user_id = excluded.user_id then public.push_subs.month_on   else excluded.month_on end,
+        water_on   = case when public.push_subs.user_id = excluded.user_id then public.push_subs.water_on   else excluded.water_on end,
+        water_min  = case when public.push_subs.user_id = excluded.user_id then public.push_subs.water_min  else excluded.water_min end;
+end;
+$$;
+revoke all on function public.push_subscribe(text, text, text, text) from public, anon;
+grant execute on function public.push_subscribe(text, text, text, text) to authenticated;
+
+create or replace function public.push_set_water(p_on boolean, p_min integer)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if auth.uid() is null or not public.mfa_ok() then raise exception 'not_allowed'; end if;
+  if p_min not in (30, 45, 60, 90) then raise exception 'bad_value'; end if;
+  update public.push_subs s set water_on = p_on, water_min = p_min where s.user_id = auth.uid();
+end;
+$$;
+revoke all on function public.push_set_water(boolean, integer) from public, anon;
+grant execute on function public.push_set_water(boolean, integer) to authenticated;
+
+create or replace function public.push_due(p_now timestamptz default now())
+returns table (endpoint text, p256dh text, auth text, title text, body text, url text, tag text)
+language plpgsql security definer set search_path = ''
+as $$
+#variable_conflict use_column
+declare
+  v_local timestamp := p_now at time zone 'Asia/Tokyo';
+  v_dday  date;
+  v_min   integer;
+begin
+  v_dday := (v_local - interval '5 hours')::date;
+  v_min := floor(extract(epoch from (v_local - (v_dday + time '05:00'))) / 60);
+  delete from public.push_sent ps where ps.at < p_now - interval '30 days';
+  return query
+  with prefs as (
+    select distinct on (s.user_id) s.user_id, s.morning_on, s.night_on, s.month_on, s.water_on, s.water_min,
+           ((extract(epoch from (s.morning_at - time '05:00')) / 60)::integer + 1440) % 1440 as m_off,
+           ((extract(epoch from (s.night_at - time '05:00')) / 60)::integer + 1440) % 1440 as n_off
+      from public.push_subs s
+     where not exists (select 1 from public.suspended_users su where su.user_id = s.user_id)
+     order by s.user_id, s.created_at
+  ),
+  day_g as (
+    select dr.user_id, ((dr.drunk_at at time zone 'Asia/Tokyo') - interval '5 hours')::date as day,
+           sum(dr.volume_ml * dr.cups * dr.abv / 100.0 * 0.8) as g
+      from public.drinks dr
+     where dr.drunk_at >= p_now - interval '40 days' and dr.user_id in (select p.user_id from prefs p)
+     group by 1, 2
+  ),
+  sess as (
+    select dr.user_id, min(dr.drunk_at) as first_at, max(dr.drunk_at) as last_at,
+           sum(dr.volume_ml * dr.cups * dr.abv / 100.0 * 0.8) as g
+      from public.drinks dr
+     where dr.drunk_at >= ((v_dday + time '05:00') at time zone 'Asia/Tokyo') and dr.drunk_at <= p_now
+       and dr.abv > 0 and dr.user_id in (select p.user_id from prefs p where p.water_on)
+     group by 1
+  ),
+  cand as (
+    select p.user_id, 'morning'::text as kind, (v_dday - 1)::text as ref_day,
+           ('今朝の体調はどうですか。昨日は純アルコール ' || round(g.g)::text || 'g でした')::text as msg,
+           ('./?open=cond&day=' || (v_dday - 1)::text)::text as link
+      from prefs p join day_g g on g.user_id = p.user_id and g.day = v_dday - 1 and g.g > 0
+     where p.morning_on and v_min >= p.m_off and v_min < p.m_off + 180
+       and not exists (select 1 from public.day_conditions c where c.user_id = p.user_id and c.day = v_dday - 1)
+    union all
+    select p.user_id, 'night', v_dday::text,
+           '今日はまだ記録がありません。飲んでいなければ、このまま休肝日です', './?open=night'
+      from prefs p
+     where p.night_on and v_min >= p.n_off and v_min < p.n_off + 180
+       and not exists (select 1 from day_g g where g.user_id = p.user_id and g.day = v_dday)
+    union all
+    select p.user_id, 'month', to_char(v_dday - 1, 'YYYY-MM'),
+           extract(month from v_dday - 1)::integer || '月のふりかえりができました', './?open=review&m=' || to_char(v_dday - 1, 'YYYY-MM')
+      from prefs p
+     where p.month_on and extract(day from v_dday) = 1 and v_min >= p.m_off and v_min < p.m_off + 180
+       and exists (select 1 from day_g g where g.user_id = p.user_id and g.day >= date_trunc('month', v_dday - 1)::date and g.day < v_dday)
+    union all
+    select p.user_id, 'water', v_dday::text || ':' || floor(extract(epoch from (p_now - x.first_at)) / 60 / p.water_min)::integer::text,
+           ('水を一杯どうぞ。今日はここまで純アルコール ' || round(x.g)::text || 'g')::text, './'
+      from prefs p join sess x on x.user_id = p.user_id
+     where p.water_on and x.last_at >= p_now - interval '2 hours'
+       and extract(epoch from (p_now - x.first_at)) / 60 >= p.water_min
+  ),
+  ins as (
+    insert into public.push_sent (kind, ref, user_id)
+    select c.kind, c.user_id::text || ':' || c.ref_day, c.user_id from cand c
+    on conflict (kind, ref) do nothing
+    returning push_sent.kind, push_sent.user_id
+  )
+  select s.endpoint, s.p256dh, s.auth, 'Pintfit'::text, c.msg, c.link, (c.kind || '-' || c.ref_day)::text
+    from ins i
+    join cand c on c.kind = i.kind and c.user_id = i.user_id
+    join public.push_subs s on s.user_id = i.user_id;
+end;
+$$;
+revoke all on function public.push_due(timestamptz) from public, anon, authenticated;
+grant execute on function public.push_due(timestamptz) to service_role;
+
+-- SQL の準備状況に 20回目を足す
+create or replace function public.admin_setup_status()
+returns table (part integer, label text, ok boolean)
+language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  return query
+  select v.part, v.label, v.ok from (values
+    (1,  '記録とお店',                 to_regclass('public.drinks') is not null and to_regclass('public.shops') is not null),
+    (2,  '評価の履歴・公開ティア表',   to_regclass('public.shop_reviews') is not null and to_regclass('public.profiles') is not null),
+    (3,  '管理者メニュー',             to_regprocedure('public.admin_stats()') is not null),
+    (4,  '健康・翌日の体調',           to_regclass('public.day_conditions') is not null),
+    (5,  'ヘルスケアに送った量',       to_regclass('public.health_sent') is not null),
+    (6,  '0.5杯',                      exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'drinks' and c.column_name = 'cups' and c.data_type = 'numeric')),
+    (7,  '体の記録・退会',             to_regclass('public.body_logs') is not null and to_regprocedure('public.delete_my_account()') is not null),
+    (8,  '行きたいお店・好み',         to_regclass('public.wish_shops') is not null and exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'shops' and c.column_name = 'score_fav')),
+    (9,  'みんなの今日・勝った人',     to_regprocedure('public.community_stats()') is not null),
+    (10, '勝利のひとこと',             to_regclass('public.win_comments') is not null),
+    (11, '管理者メニューの強化',       to_regclass('public.announcements') is not null),
+    (12, '登録者の一覧',               to_regprocedure('public.admin_users()') is not null),
+    (13, '利用を止める・退会させる',   to_regclass('public.suspended_users') is not null),
+    (14, '管理者の操作の記録',         to_regclass('public.admin_log') is not null),
+    (15, '分析',                       to_regclass('public.app_events') is not null),
+    (16, '勝った人に いいね',          to_regclass('public.win_likes') is not null),
+    (17, 'スマホへの通知',             to_regclass('public.push_subs') is not null),
+    (18, '決まった時間の通知',         exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'push_subs' and c.column_name = 'morning_on')
+                                        and exists (select 1 from pg_extension e where e.extname = 'pg_cron')),
+    (19, 'みんなの今日をさかのぼる',   to_regprocedure('public.community_week(date)') is not null),
+    (20, '水のリマインド',             exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'push_subs' and c.column_name = 'water_on'))
+  ) as v(part, label, ok)
+  order by v.part;
+end;
+$$;
+revoke all on function public.admin_setup_status() from public, anon;
+grant execute on function public.admin_setup_status() to authenticated;

@@ -503,6 +503,12 @@
         + timed('night', row.night_on, '記録がない日の夜に知らせる', row.night_at, [20, 21, 22, 23, 0, 1])
         + timed('month', row.month_on, '月のはじめに、先月のふりかえり')
         : '')
+      + ('water_on' in row ? '<h5 class="push-h">飲んでいる間</h5>'
+        + `<div class="push-row"><label class="switch"><input type="checkbox" data-push-water${row.water_on ? ' checked' : ''}><span>水を飲むようにすすめる</span></label>`
+        + `<select class="push-at" data-push-water-min${row.water_on ? '' : ' disabled'} aria-label="間隔">`
+        + [30, 45, 60, 90].map((m) => `<option value="${m}"${Number(row.water_min) === m ? ' selected' : ''}>${m}分</option>`).join('') + '</select></div>'
+        + '<p class="hint push-note">選んだ間隔で届きます。その日の最初の1杯から数え、最後の記録から2時間たつと止まります</p>'
+        : '')
       + '<div class="row2"><button type="button" class="btn" data-push-test>試しに送る</button><button type="button" class="btn" data-push-off>通知を止める</button></div>';
   }
   async function reloadPushRows() {
@@ -564,6 +570,14 @@
     (S.pushRows || []).forEach((r) => { r.like_on = val('like'); r.win_on = val('win'); r.ann_on = val('ann'); });
   });
   $('#pushBox').addEventListener('change', async (ev) => {
+    if (ev.target.closest('[data-push-water], [data-push-water-min]')) {
+      const on = $('[data-push-water]').checked, min = Number($('[data-push-water-min]').value);
+      $('[data-push-water-min]').disabled = !on;
+      const { error } = await sb.rpc('push_set_water', { p_on: on, p_min: min });
+      if (error) { toast(msg(error)); await reloadPushRows(); renderPush(); return; }
+      (S.pushRows || []).forEach((r) => Object.assign(r, { water_on: on, water_min: min }));
+      return;
+    }
     const c = ev.target.closest('[data-push-sched], [data-push-at]');
     if (!c) return;
     const on = (id) => $(`[data-push-sched="${id}"]`).checked;
@@ -2707,6 +2721,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2026-12-29-4', title: '水のリマインド', body: ['飲んでいる間、決まった間隔で「水を一杯どうぞ」と通知が届きます。その日ここまでの純アルコールも出ます', 'その日の最初の1杯から数えて、最後の記録から2時間たつと止まります', '設定の「通知」で、オン・オフと間隔（30〜90分）を選べます'] },
     { id: '2026-12-29-3', title: '体調と量の関係・みんなの前の週', body: ['健康タブで、量やお酒、飲み終わった時間ごとに、二日酔いになった日の割合が見られます。体調の記録が5日分たまると出ます', '「みんなの今日」で、‹ › を押すと前の週も見られます。曜日を押すと、その日の人数と平均が出ます'] },
     { id: '2026-12-29-2', title: '決まった時間の通知', body: ['飲んだ翌朝に、体調をきく通知が届きます。押すと体調の入力が開きます', '記録がない日の夜の通知と、月のはじめのふりかえりの通知もあります', '設定の「通知」で、それぞれのオン・オフと時刻を選べます'] },
     { id: '2026-12-29', title: 'スマホへの通知', body: ['設定の「通知」で、この端末で通知を受け取れます', '自分の WIN に ❤️ が届いたとき、お知らせが出たときに届きます。だれかが勝ったときの通知は、オンにしたときだけ', 'iPhone はホーム画面に追加して開いたときに使えます'] },
