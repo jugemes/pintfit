@@ -5,12 +5,13 @@
 const SUBJECT = 'https://jugemes.github.io/pintfit/';
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-pintfit-cron',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
 type Target = { endpoint: string; p256dh: string; auth: string; title: string; body: string; url: string; tag: string };
 type Env = { url: string; key: string };
+type Config = { public_key: string; private_jwk: JsonWebKey; cron_secret?: string | null; fn_url?: string | null };
 
 const enc = new TextEncoder();
 
@@ -82,7 +83,7 @@ export async function newVapidKeys(): Promise<{ public_key: string; private_jwk:
 }
 
 // 1つの端末に送る。届かなくなった宛先なら false
-export async function sendOne(t: Target, cfg: { public_key: string; private_jwk: JsonWebKey }): Promise<boolean> {
+export async function sendOne(t: Target, cfg: Config): Promise<boolean> {
   const payload = enc.encode(JSON.stringify({ title: t.title, body: t.body, url: t.url, tag: t.tag }));
   const body = await encryptPayload(t.p256dh, t.auth, payload);
   const res = await fetch(t.endpoint, {
@@ -129,11 +130,32 @@ async function whoAmI(env: Env, token: string): Promise<string | null> {
   const u = await res.json();
   return typeof u?.id === 'string' ? u.id : null;
 }
-async function config(env: Env): Promise<{ public_key: string; private_jwk: JsonWebKey }> {
-  const cur = await rpc(env, 'push_get_config', {}) as { public_key: string; private_jwk: JsonWebKey } | null;
-  if (cur && cur.public_key) return cur;
-  const made = await newVapidKeys();
-  return await rpc(env, 'push_set_config', { p_public: made.public_key, p_private: made.private_jwk }) as { public_key: string; private_jwk: JsonWebKey };
+async function config(env: Env): Promise<Config> {
+  let cur = await rpc(env, 'push_get_config', {}) as Config | null;
+  if (!cur || !cur.public_key) {
+    const made = await newVapidKeys();
+    cur = await rpc(env, 'push_set_config', { p_public: made.public_key, p_private: made.private_jwk }) as Config;
+  }
+  // 決まった時間の通知のために、関数の場所と合言葉を置いておく（18回目の SQL のあと）
+  const url = `${env.url}/functions/v1/notify`;
+  if (!cur.cron_secret || cur.fn_url !== url) {
+    try {
+      const secret = cur.cron_secret || b64u(crypto.getRandomValues(new Uint8Array(32)));
+      cur = await rpc(env, 'push_set_cron', { p_url: url, p_secret: secret }) as Config;
+    } catch (_) { /* 18回目の SQL の前は何もしない */ }
+  }
+  return cur;
+}
+async function sendAll(env: Env, targets: Target[], cfg: Config) {
+  const gone: string[] = [];
+  let sent = 0;
+  await Promise.all(targets.map(async (t) => {
+    try {
+      if (await sendOne(t, cfg)) sent++; else gone.push(t.endpoint);
+    } catch (_) { /* 1台に送れなくても、ほかには送る */ }
+  }));
+  if (gone.length) await rpc(env, 'push_drop', { p_endpoints: gone }).catch(() => null);
+  return { sent, targets: targets.length, dropped: gone.length };
 }
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 
@@ -142,23 +164,23 @@ export async function handle(req: Request, env: Env = serverEnv()): Promise<Resp
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
   if (!env.url || !env.key) return json({ error: 'server_env' }, 500);
   try {
+    const input = await req.json().catch(() => ({})) as { type?: string; ref?: string };
+    // 決まった時間の通知：Supabase の中から、合言葉つきで呼ばれる
+    if (input.type === 'cron') {
+      const cfg = await config(env);
+      const given = req.headers.get('x-pintfit-cron') || '';
+      if (!cfg.cron_secret || given !== cfg.cron_secret) return json({ error: 'forbidden' }, 401);
+      const due = await rpc(env, 'push_due', {}) as Target[] || [];
+      return json(await sendAll(env, due, cfg));
+    }
     const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
     const me = await whoAmI(env, token);
     if (!me) return json({ error: 'not_signed_in' }, 401);
-    const input = await req.json().catch(() => ({})) as { type?: string; ref?: string };
     const cfg = await config(env);
     if (input.type === 'key') return json({ key: cfg.public_key });
     if (!['test', 'like', 'win', 'ann'].includes(String(input.type))) return json({ error: 'bad_type' }, 400);
     const targets = await rpc(env, 'push_targets', { p_kind: input.type, p_actor: me, p_ref: String(input.ref ?? '') }) as Target[] || [];
-    const gone: string[] = [];
-    let sent = 0;
-    await Promise.all(targets.map(async (t) => {
-      try {
-        if (await sendOne(t, cfg)) sent++; else gone.push(t.endpoint);
-      } catch (_) { /* 1台に送れなくても、ほかには送る */ }
-    }));
-    if (gone.length) await rpc(env, 'push_drop', { p_endpoints: gone }).catch(() => null);
-    return json({ sent, targets: targets.length, dropped: gone.length });
+    return json(await sendAll(env, targets, cfg));
   } catch (e) {
     return json({ error: String((e as Error)?.message || e).slice(0, 300) }, 500);
   }

@@ -1704,3 +1704,221 @@ end;
 $$;
 revoke all on function public.admin_setup_status() from public, anon;
 grant execute on function public.admin_setup_status() to authenticated;
+
+-- =========================================================
+-- 追加（18回目）：決まった時間の通知
+-- 翌朝の体調・夜に記録がない日・月のはじめのふりかえり
+-- 10分ごとに Supabase の中から Edge Function「notify」を呼び、届ける時間になった人に送る
+-- ここから下も、何度実行してもエラーになりません
+-- =========================================================
+
+alter table public.push_subs add column if not exists morning_on boolean not null default true;
+alter table public.push_subs add column if not exists morning_at time not null default '09:00';
+alter table public.push_subs add column if not exists night_on   boolean not null default false;
+alter table public.push_subs add column if not exists night_at   time not null default '23:00';
+alter table public.push_subs add column if not exists month_on   boolean not null default true;
+alter table public.push_config add column if not exists cron_secret text;
+alter table public.push_config add column if not exists fn_url text;
+
+-- この端末で通知を受け取る（ほかの端末の設定があれば、それを引き継ぐ）
+create or replace function public.push_subscribe(p_endpoint text, p_p256dh text, p_auth text, p_device text default null)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare r public.push_subs%rowtype;
+begin
+  if auth.uid() is null or not public.mfa_ok() then raise exception 'not_allowed'; end if;
+  if p_endpoint !~ '^https://' then raise exception 'bad_endpoint'; end if;
+  select * into r from public.push_subs s where s.user_id = auth.uid() and s.endpoint <> p_endpoint order by s.created_at limit 1;
+  insert into public.push_subs (user_id, endpoint, p256dh, auth, device, like_on, win_on, ann_on, morning_on, morning_at, night_on, night_at, month_on)
+  values (auth.uid(), p_endpoint, p_p256dh, p_auth, left(p_device, 20),
+          coalesce(r.like_on, true), coalesce(r.win_on, false), coalesce(r.ann_on, true),
+          coalesce(r.morning_on, true), coalesce(r.morning_at, '09:00'), coalesce(r.night_on, false), coalesce(r.night_at, '23:00'), coalesce(r.month_on, true))
+  on conflict (endpoint) do update
+    set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, device = excluded.device,
+        like_on    = case when public.push_subs.user_id = excluded.user_id then public.push_subs.like_on    else excluded.like_on end,
+        win_on     = case when public.push_subs.user_id = excluded.user_id then public.push_subs.win_on     else excluded.win_on end,
+        ann_on     = case when public.push_subs.user_id = excluded.user_id then public.push_subs.ann_on     else excluded.ann_on end,
+        morning_on = case when public.push_subs.user_id = excluded.user_id then public.push_subs.morning_on else excluded.morning_on end,
+        morning_at = case when public.push_subs.user_id = excluded.user_id then public.push_subs.morning_at else excluded.morning_at end,
+        night_on   = case when public.push_subs.user_id = excluded.user_id then public.push_subs.night_on   else excluded.night_on end,
+        night_at   = case when public.push_subs.user_id = excluded.user_id then public.push_subs.night_at   else excluded.night_at end,
+        month_on   = case when public.push_subs.user_id = excluded.user_id then public.push_subs.month_on   else excluded.month_on end;
+end;
+$$;
+revoke all on function public.push_subscribe(text, text, text, text) from public, anon;
+grant execute on function public.push_subscribe(text, text, text, text) to authenticated;
+
+-- 決まった時間の通知の設定（自分のすべての端末に同じ設定）
+create or replace function public.push_set_schedule(p_morning boolean, p_morning_at time, p_night boolean, p_night_at time, p_month boolean)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if auth.uid() is null or not public.mfa_ok() then raise exception 'not_allowed'; end if;
+  update public.push_subs
+     set morning_on = p_morning, morning_at = coalesce(p_morning_at, morning_at),
+         night_on = p_night, night_at = coalesce(p_night_at, night_at), month_on = p_month
+   where user_id = auth.uid();
+end;
+$$;
+revoke all on function public.push_set_schedule(boolean, time, boolean, time, boolean) from public, anon;
+grant execute on function public.push_set_schedule(boolean, time, boolean, time, boolean) to authenticated;
+
+-- 関数が使う設定に、呼び出しの合言葉と関数の場所を足す
+create or replace function public.push_get_config()
+returns json
+language sql stable security definer set search_path = ''
+as $$
+  select json_build_object('public_key', c.public_key, 'private_jwk', c.private_jwk, 'cron_secret', c.cron_secret, 'fn_url', c.fn_url)
+    from public.push_config c where c.id = 1;
+$$;
+revoke all on function public.push_get_config() from public, anon, authenticated;
+grant execute on function public.push_get_config() to service_role;
+
+create or replace function public.push_set_cron(p_url text, p_secret text)
+returns json
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  update public.push_config set cron_secret = coalesce(cron_secret, p_secret), fn_url = p_url where id = 1;
+  return public.push_get_config();
+end;
+$$;
+revoke all on function public.push_set_cron(text, text) from public, anon, authenticated;
+grant execute on function public.push_set_cron(text, text) to service_role;
+
+-- 今、届ける時間になった通知（選んだ時刻から3時間のうちに一度だけ。日本時間、1日は朝5時で区切る）
+create or replace function public.push_due(p_now timestamptz default now())
+returns table (endpoint text, p256dh text, auth text, title text, body text, url text, tag text)
+language plpgsql security definer set search_path = ''
+as $$
+#variable_conflict use_column
+declare
+  v_local timestamp := p_now at time zone 'Asia/Tokyo';
+  v_dday  date;
+  v_min   integer;
+begin
+  v_dday := (v_local - interval '5 hours')::date;
+  v_min := floor(extract(epoch from (v_local - (v_dday + time '05:00'))) / 60);
+  delete from public.push_sent ps where ps.at < p_now - interval '30 days';
+  return query
+  with prefs as (
+    select distinct on (s.user_id) s.user_id, s.morning_on, s.night_on, s.month_on,
+           ((extract(epoch from (s.morning_at - time '05:00')) / 60)::integer + 1440) % 1440 as m_off,
+           ((extract(epoch from (s.night_at - time '05:00')) / 60)::integer + 1440) % 1440 as n_off
+      from public.push_subs s
+     where not exists (select 1 from public.suspended_users su where su.user_id = s.user_id)
+     order by s.user_id, s.created_at
+  ),
+  day_g as (
+    select dr.user_id, ((dr.drunk_at at time zone 'Asia/Tokyo') - interval '5 hours')::date as day,
+           sum(dr.volume_ml * dr.cups * dr.abv / 100.0 * 0.8) as g
+      from public.drinks dr
+     where dr.drunk_at >= p_now - interval '40 days' and dr.user_id in (select p.user_id from prefs p)
+     group by 1, 2
+  ),
+  cand as (
+    select p.user_id, 'morning'::text as kind, (v_dday - 1)::text as ref_day,
+           ('今朝の体調はどうですか。昨日は純アルコール ' || round(g.g)::text || 'g でした')::text as msg,
+           ('./?open=cond&day=' || (v_dday - 1)::text)::text as link
+      from prefs p join day_g g on g.user_id = p.user_id and g.day = v_dday - 1 and g.g > 0
+     where p.morning_on and v_min >= p.m_off and v_min < p.m_off + 180
+       and not exists (select 1 from public.day_conditions c where c.user_id = p.user_id and c.day = v_dday - 1)
+    union all
+    select p.user_id, 'night', v_dday::text,
+           '今日はまだ記録がありません。飲んでいなければ、このまま休肝日です', './?open=night'
+      from prefs p
+     where p.night_on and v_min >= p.n_off and v_min < p.n_off + 180
+       and not exists (select 1 from day_g g where g.user_id = p.user_id and g.day = v_dday)
+    union all
+    select p.user_id, 'month', to_char(v_dday - 1, 'YYYY-MM'),
+           extract(month from v_dday - 1)::integer || '月のふりかえりができました', './?open=review&m=' || to_char(v_dday - 1, 'YYYY-MM')
+      from prefs p
+     where p.month_on and extract(day from v_dday) = 1 and v_min >= p.m_off and v_min < p.m_off + 180
+       and exists (select 1 from day_g g where g.user_id = p.user_id and g.day >= date_trunc('month', v_dday - 1)::date and g.day < v_dday)
+  ),
+  ins as (
+    insert into public.push_sent (kind, ref, user_id)
+    select c.kind, c.user_id::text || ':' || c.ref_day, c.user_id from cand c
+    on conflict (kind, ref) do nothing
+    returning push_sent.kind, push_sent.user_id
+  )
+  select s.endpoint, s.p256dh, s.auth, 'Pintfit'::text, c.msg, c.link, (c.kind || '-' || c.ref_day)::text
+    from ins i
+    join cand c on c.kind = i.kind and c.user_id = i.user_id
+    join public.push_subs s on s.user_id = i.user_id;
+end;
+$$;
+revoke all on function public.push_due(timestamptz) from public, anon, authenticated;
+grant execute on function public.push_due(timestamptz) to service_role;
+
+-- 10分ごとに関数を呼ぶ（関数の場所と合言葉は、関数が最初に呼ばれたときに入る）
+create or replace function public.push_cron_tick()
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare v_url text; v_secret text;
+begin
+  select c.fn_url, c.cron_secret into v_url, v_secret from public.push_config c where c.id = 1;
+  if v_url is null or v_secret is null then return; end if;
+  perform net.http_post(
+    url := v_url,
+    body := '{"type":"cron"}'::jsonb,
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-pintfit-cron', v_secret),
+    timeout_milliseconds := 30000
+  );
+end;
+$$;
+revoke all on function public.push_cron_tick() from public, anon, authenticated;
+
+do $$
+begin
+  begin
+    create extension if not exists pg_net with schema extensions;
+  exception when others then raise notice 'pg_net を有効にできませんでした: %', sqlerrm;
+  end;
+  begin
+    create extension if not exists pg_cron;
+  exception when others then raise notice 'pg_cron を有効にできませんでした: %', sqlerrm;
+  end;
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.schedule('pintfit-push', '*/10 * * * *', 'select public.push_cron_tick()');
+  end if;
+end;
+$$;
+
+-- SQL の準備状況に 18回目を足す
+create or replace function public.admin_setup_status()
+returns table (part integer, label text, ok boolean)
+language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  return query
+  select v.part, v.label, v.ok from (values
+    (1,  '記録とお店',                 to_regclass('public.drinks') is not null and to_regclass('public.shops') is not null),
+    (2,  '評価の履歴・公開ティア表',   to_regclass('public.shop_reviews') is not null and to_regclass('public.profiles') is not null),
+    (3,  '管理者メニュー',             to_regprocedure('public.admin_stats()') is not null),
+    (4,  '健康・翌日の体調',           to_regclass('public.day_conditions') is not null),
+    (5,  'ヘルスケアに送った量',       to_regclass('public.health_sent') is not null),
+    (6,  '0.5杯',                      exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'drinks' and c.column_name = 'cups' and c.data_type = 'numeric')),
+    (7,  '体の記録・退会',             to_regclass('public.body_logs') is not null and to_regprocedure('public.delete_my_account()') is not null),
+    (8,  '行きたいお店・好み',         to_regclass('public.wish_shops') is not null and exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'shops' and c.column_name = 'score_fav')),
+    (9,  'みんなの今日・勝った人',     to_regprocedure('public.community_stats()') is not null),
+    (10, '勝利のひとこと',             to_regclass('public.win_comments') is not null),
+    (11, '管理者メニューの強化',       to_regclass('public.announcements') is not null),
+    (12, '登録者の一覧',               to_regprocedure('public.admin_users()') is not null),
+    (13, '利用を止める・退会させる',   to_regclass('public.suspended_users') is not null),
+    (14, '管理者の操作の記録',         to_regclass('public.admin_log') is not null),
+    (15, '分析',                       to_regclass('public.app_events') is not null),
+    (16, '勝った人に いいね',          to_regclass('public.win_likes') is not null),
+    (17, 'スマホへの通知',             to_regclass('public.push_subs') is not null),
+    (18, '決まった時間の通知',         exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'push_subs' and c.column_name = 'morning_on')
+                                        and exists (select 1 from pg_extension e where e.extname = 'pg_cron'))
+  ) as v(part, label, ok)
+  order by v.part;
+end;
+$$;
+revoke all on function public.admin_setup_status() from public, anon;
+grant execute on function public.admin_setup_status() to authenticated;

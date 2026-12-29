@@ -491,9 +491,18 @@
       return;
     }
     const sw = (id, on, label) => `<label class="switch"><input type="checkbox" data-push-pref="${id}"${on ? ' checked' : ''}><span>${label}</span></label>`;
+    const hh = (t) => String(t || '').slice(0, 5);
+    const timeSel = (id, cur, hours, on) => `<select class="push-at" data-push-at="${id}"${on ? '' : ' disabled'} aria-label="時刻">`
+      + hours.map((h) => { const v = `${String(h).padStart(2, '0')}:00`; return `<option value="${v}"${hh(cur) === v ? ' selected' : ''}>${h}時</option>`; }).join('') + '</select>';
+    const timed = (id, on, label, cur, hours) => `<div class="push-row"><label class="switch"><input type="checkbox" data-push-sched="${id}"${on ? ' checked' : ''}><span>${label}</span></label>${hours ? timeSel(id, cur, hours, on) : ''}</div>`;
     box.innerHTML = sw('like', row.like_on, '自分の WIN に ❤️ が届いたとき')
       + sw('win', row.win_on, 'だれかが自分との戦いに勝ったとき')
       + sw('ann', row.ann_on, 'お知らせが出たとき')
+      + ('morning_on' in row ? '<h5 class="push-h">決まった時間に</h5>'
+        + timed('morning', row.morning_on, '飲んだ翌朝、体調をきく', row.morning_at, [6, 7, 8, 9, 10, 11, 12])
+        + timed('night', row.night_on, '記録がない日の夜に知らせる', row.night_at, [20, 21, 22, 23, 0, 1])
+        + timed('month', row.month_on, '月のはじめに、先月のふりかえり')
+        : '')
       + '<div class="row2"><button type="button" class="btn" data-push-test>試しに送る</button><button type="button" class="btn" data-push-off>通知を止める</button></div>';
   }
   async function reloadPushRows() {
@@ -554,22 +563,59 @@
     if (error) { c.checked = !c.checked; toast(msg(error)); return; }
     (S.pushRows || []).forEach((r) => { r.like_on = val('like'); r.win_on = val('win'); r.ann_on = val('ann'); });
   });
+  $('#pushBox').addEventListener('change', async (ev) => {
+    const c = ev.target.closest('[data-push-sched], [data-push-at]');
+    if (!c) return;
+    const on = (id) => $(`[data-push-sched="${id}"]`).checked;
+    const at = (id) => $(`[data-push-at="${id}"]`).value;
+    $$('[data-push-at]').forEach((s) => { s.disabled = !on(s.dataset.pushAt); });
+    const args = { p_morning: on('morning'), p_morning_at: at('morning'), p_night: on('night'), p_night_at: at('night'), p_month: on('month') };
+    const { error } = await sb.rpc('push_set_schedule', args);
+    if (error) { toast(msg(error)); await reloadPushRows(); renderPush(); return; }
+    (S.pushRows || []).forEach((r) => Object.assign(r, { morning_on: args.p_morning, morning_at: args.p_morning_at, night_on: args.p_night, night_at: args.p_night_at, month_on: args.p_month }));
+  });
   // 通知を押して開いたとき
-  let pendingOpen = new URLSearchParams(location.search).get('open');
+  const COMM_OPEN = ['win', 'news'];
+  const parseOpen = (u) => {
+    const q = new URL(u, location.href).searchParams;
+    return q.get('open') ? { kind: q.get('open'), day: q.get('day') || '', m: q.get('m') || '' } : null;
+  };
+  let pendingOpen = parseOpen(location.href);
   if (pendingOpen) { try { history.replaceState(null, '', location.pathname); } catch (_) { /* なくてもよい */ } }
+  // 勝った人・お知らせ（みんなの集計を読んだあと）
   function openPending() {
-    if (!pendingOpen || !S.user) return;
-    const seg = pendingOpen === 'news' ? 'news' : 'win';
+    if (!pendingOpen || !S.user || !COMM_OPEN.includes(pendingOpen.kind)) return;
+    const seg = pendingOpen.kind;
     pendingOpen = null;
     $('#newsBtn').click();
     showNewsSeg(seg);
   }
+  // 翌朝の体調・夜・ふりかえり（自分の記録を読んだあと）
+  function openPendingData() {
+    if (!pendingOpen || !S.user || !S.loaded || COMM_OPEN.includes(pendingOpen.kind)) return;
+    const o = pendingOpen;
+    pendingOpen = null;
+    closeSheets();
+    if (o.kind === 'cond') {
+      $('[data-tab="health"]').click();
+      setTimeout(() => { const el = $('#tab-health .cond-chips'); if (el) el.scrollIntoView({ block: 'center' }); }, 80);
+    } else if (o.kind === 'review' && /^\d{4}-\d{2}$/.test(o.m)) {
+      const [y, m1] = o.m.split('-').map(Number);
+      const m = m1 - 1; // アプリの中では 1月 = 0
+      try { localStorage.setItem(reviewKey(), `${y}-${m}`); } catch (_) { /* なくてもよい */ }
+      S.statMode = 'month'; S.statY = y; S.statM = m;
+      $$('[data-stat]').forEach((x) => x.classList.toggle('on', x.dataset.stat === 'month'));
+      $('[data-tab="stats"]').click();
+      setTimeout(() => { const el = $('.review'); if (el) window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 76); }, 80);
+    } else {
+      $('[data-tab="cal"]').click();
+    }
+  }
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', (ev) => {
       if (!ev.data || ev.data.type !== 'open') return;
-      pendingOpen = new URL(ev.data.url, location.href).searchParams.get('open') || 'win';
-      S.commAt = 0;
-      loadCommunity(false);
+      pendingOpen = parseOpen(ev.data.url) || { kind: 'cal' };
+      if (COMM_OPEN.includes(pendingOpen.kind)) { S.commAt = 0; loadCommunity(false); } else openPendingData();
     });
   }
 
@@ -686,7 +732,7 @@
       return;
     }
     flushOutbox(false);
-    loadExtras();
+    loadExtras().then(openPendingData, openPendingData);
   }
 
   // ---------- 電波がないときの記録 ----------
@@ -2465,7 +2511,7 @@
     } catch (_) { S.comm = false; S.wins = false; }
     renderComm();
     paintNewsDot();
-    if (pendingOpen) openPending();
+    if (pendingOpen && COMM_OPEN.includes(pendingOpen.kind)) openPending();
     else if (first) { toastNewWins(); toastNewLikes(newWins().length ? 3200 : 0); }
   }
   document.addEventListener('visibilitychange', () => {
@@ -2580,6 +2626,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2026-12-29-2', title: '決まった時間の通知', body: ['飲んだ翌朝に、体調をきく通知が届きます。押すと体調の入力が開きます', '記録がない日の夜の通知と、月のはじめのふりかえりの通知もあります', '設定の「通知」で、それぞれのオン・オフと時刻を選べます'] },
     { id: '2026-12-29', title: 'スマホへの通知', body: ['設定の「通知」で、この端末で通知を受け取れます', '自分の WIN に ❤️ が届いたとき、お知らせが出たときに届きます。だれかが勝ったときの通知は、オンにしたときだけ', 'iPhone はホーム画面に追加して開いたときに使えます'] },
     { id: '2026-12-28', title: 'ブランデーとテキーラ', body: ['お酒の種類に「ブランデー」と「テキーラ」を足しました', '度数は40%で入ります。お酒に合わせて変えられます', 'テキーラのカクテルは、テキーラそのものの量（45ml）で数えます'] },
     { id: '2026-12-27-3', title: '勝った人に ❤️', body: ['お知らせの「勝った人」で、♡ を押すと ❤️ を送れます。もう一度押すと取り消せます', '自分の WIN に ❤️ が届くと、お知らせに点がつきます。送った人のうち、名前を出している人の名前が出ます'] },

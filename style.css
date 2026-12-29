@@ -1002,3 +1002,10 @@ em.pending { font-style: normal; font-weight: 700; font-size: 11px; color: #fff;
 @keyframes like-pop { 0% { transform: scale(.7); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .like-btn.on svg { animation: none; } }
 .like-from { color: #c13d33 !important; font-weight: 700; margin-top: 2px; }
+
+/* 決まった時間の通知 */
+.push-h { margin: 14px 0 4px; font-size: 13px; color: var(--muted); font-weight: 700; }
+.push-row { display: flex; align-items: center; gap: 10px; }
+.push-row .switch { flex: 1; margin-bottom: 6px; }
+.push-at { flex: none; width: 84px; min-height: 44px; margin-bottom: 6px; }
+.push-at:disabled { opacity: .45; }
