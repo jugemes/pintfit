@@ -184,7 +184,7 @@
   // Supabase 側の準備（SQL の実行など）の話は管理者にだけ出す。ほかの人には「準備中」とだけ伝える
   function msg(e) {
     const t = msgFor(e);
-    if (!S.isAdmin && /SQL|Supabase|schema\.sql/.test(t)) return 'いまは使えません。準備中です';
+    if (!S.isAdmin && /SQL|Supabase|schema\.sql/.test(t)) return 'いまは準備中で使えません';
     return t;
   }
   // テーブルや列・関数がまだない（SQL 未実行）ときのエラーか
@@ -194,34 +194,34 @@
   const can = (k) => S.isAdmin || S.ready[k] !== false;
   // SQL の準備ができていないとき。SQL の話は管理者にだけ出す
   const SQL_HINT = 'Supabase で schema.sql の全文を実行すると使えます';
-  const needSql = () => (S.isAdmin ? SQL_HINT : 'いまは使えません。少しあとでお試しください');
+  const needSql = () => (S.isAdmin ? SQL_HINT : 'いまは使えないので、少しあとでお試しください');
   function msgFor(e) {
     const m = [(e && e.code) || '', (e && e.name) || '', (e && e.message) || String(e)].join(' ');
     if (/NotAllowedError|AbortError|cancel/i.test(m)) return 'パスキーの操作が取り消されたか、時間切れになりました';
     if (/passkey_disabled/i.test(m)) return 'Supabase でパスキーがまだ有効になっていません';
     if (/does not support WebAuthn/i.test(m)) return 'このブラウザではパスキーを使えません';
     if (/webauthn_credential_exists|InvalidStateError/i.test(m)) return 'この端末のパスキーはもう登録されています';
-    if (/webauthn_credential_not_found/i.test(m)) return 'このパスキーは登録されていません。パスワードでログインしてから「設定」で登録してください';
-    if (/webauthn_challenge_(expired|not_found)/i.test(m)) return '時間切れです。もう一度お試しください';
+    if (/webauthn_credential_not_found/i.test(m)) return 'このパスキーは登録されていないので、パスワードでログインしてから「設定」で登録してください';
+    if (/webauthn_challenge_(expired|not_found)/i.test(m)) return '時間切れになったので、もう一度お試しください';
     if (/webauthn_verification_failed|SecurityError|RP ID|relying party/i.test(m)) return 'パスキーを確かめられませんでした（Supabase のパスキー設定の URL を確認してください）';
-    if (/too_many_passkeys/i.test(m)) return '登録できるパスキーの数を超えています。使っていないものを削除してください';
+    if (/too_many_passkeys/i.test(m)) return '登録できるパスキーの数を超えているので、使っていないものを削除してください';
     if (/invalid input syntax for type integer|win_comments|wish_shops|score_fav|win_public|body_logs|Could not find the function|does not exist|Could not find the table|schema cache/i.test(m)) return needSql();
     if (/Invalid login credentials/i.test(m)) return 'メールアドレスかパスワードが違います';
     if (/user_banned|User is banned/i.test(m)) return 'このアカウントは利用できません';
-    if (/target_admin/.test(m)) return '管理者は選べません。先に SQL Editor で管理者から外してください';
+    if (/target_admin/.test(m)) return '管理者は選べないので、先に SQL Editor で管理者から外してください';
     if (/target_self/.test(m)) return '自分は選べません';
-    if (/already registered|already been registered|already exists/i.test(m)) return 'このメールアドレスは登録済みです。ログインしてください';
+    if (/already registered|already been registered|already exists/i.test(m)) return 'このメールアドレスは登録済みなので、ログインしてください';
     if (/at least 6|Password should/i.test(m)) return 'パスワードは6文字以上にしてください';
     if (/valid email|invalid format|validate email|Email address .* is invalid/i.test(m)) return 'メールアドレスの形式を確認してください';
     if (/Email not confirmed/i.test(m)) return 'メールアドレスの確認が済んでいません';
     if (/rate limit|too many/i.test(m)) return 'しばらく待ってからお試しください';
-    if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return '電波がないか、通信に失敗しました。つながってからもう一度お試しください';
+    if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return '通信できなかったので、電波がつながってからもう一度お試しください';
     if (/should be different|same as the old/i.test(m)) return '今と同じパスワードです';
     if (/mfa_required/i.test(m)) return '確認コードを入れてログインし直してから操作してください';
-    if (/Invalid TOTP|invalid code|code.*(expired|invalid)|mfa_verification_failed/i.test(m)) return '確認コードが違うか、時間切れです。新しいコードを入れてください';
+    if (/Invalid TOTP|invalid code|code.*(expired|invalid)|mfa_verification_failed/i.test(m)) return '確認コードが違うか時間切れなので、新しいコードを入れてください';
     if (/AAL2 required|aal2/i.test(m)) return 'いったんログアウトして、確認コードを入れてログインし直してから操作してください';
     if (/enroll.*(not enabled|disabled)|MFA.*(not enabled|disabled)/i.test(m)) return 'Supabase で二段階認証（TOTP）が有効になっていません';
-    if (/row-level security|permission denied/i.test(m)) return '保存する権限がありません。ログインし直してください';
+    if (/row-level security|permission denied/i.test(m)) return '保存する権限がないので、ログインし直してください';
     return 'エラー：' + m;
   }
   let toastTimer;
@@ -262,7 +262,7 @@
             throw new Error('User already registered');
           }
           m.className = 'msg ok';
-          m.textContent = '確認メールを送りました。メール内のリンクを開いてからログインしてください';
+          m.textContent = '確認メールを送ったので、メール内のリンクを開いてからログインしてください';
         }
       } else {
         const { error } = await sb.auth.signInWithPassword({ email, password });
@@ -285,7 +285,7 @@
       const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: APP_URL });
       if (error) throw error;
       m.className = 'msg ok';
-      m.textContent = '再設定のメールを送りました。メールのリンクから開いてください';
+      m.textContent = '再設定のメールを送ったので、メールのリンクから開いてください';
     } catch (e) {
       m.textContent = msg(e);
     } finally {
@@ -337,7 +337,7 @@
 
   $('#logoutBtn').addEventListener('click', async () => {
     const n = outbox().length;
-    if (!confirm(n ? `まだ送っていない記録が ${n}件あります。この端末に残しておき、次にログインしたときに送ります。ログアウトしますか？` : 'ログアウトしますか？')) return;
+    if (!confirm(n ? `まだ送っていない記録が ${n}件あります\nこの端末に残しておき、次にログインしたときに送ります\n\nログアウトしますか？` : 'ログアウトしますか？')) return;
     try { localStorage.removeItem(cacheKey()); } catch (_) { /* なくてもよい */ }
     await sb.auth.signOut();
   });
@@ -481,7 +481,7 @@
     }
     const row = myPushRow();
     if (Notification.permission === 'denied') {
-      note('<p class="hint">通知が許可されていません。端末の設定で、Pintfit の通知をオンにしてください</p>', '許可されていません');
+      note('<p class="hint">通知が許可されていないので、端末の設定で Pintfit の通知をオンにしてください</p>', '許可されていません');
       return;
     }
     if (!row || Notification.permission !== 'granted') {
@@ -508,7 +508,7 @@
         + `<div class="push-row"><label class="switch"><input type="checkbox" data-push-water${row.water_on ? ' checked' : ''}><span>水を飲むようにすすめる</span></label>`
         + `<select class="push-at" data-push-water-min${row.water_on ? '' : ' disabled'} aria-label="間隔">`
         + [30, 45, 60, 90].map((m) => `<option value="${m}"${Number(row.water_min) === m ? ' selected' : ''}>${m}分</option>`).join('') + '</select></div>'
-        + '<p class="hint push-note">選んだ間隔で届きます。その日の最初の1杯から数え、最後の記録から2時間たつと止まります</p>'
+        + '<p class="hint push-note">その日の最初の1杯から選んだ間隔で届き、最後の記録から2時間たつと止まります</p>'
         : '')
       + '<div class="row2"><button type="button" class="btn" data-push-test>試しに送る</button><button type="button" class="btn" data-push-off>通知を止める</button></div>';
   }
@@ -529,7 +529,7 @@
         const perm = await Notification.requestPermission();
         if (perm !== 'granted') { await renderPush(); return; }
         if (!pushKey) { pushFn = null; await pushReady(); }
-        if (!pushKey) throw new Error('通知の準備ができていません。少しあとでお試しください');
+        if (!pushKey) throw new Error('通知の準備ができていないので、少しあとでお試しください');
         const reg = await swReg();
         let sub = await reg.pushManager.getSubscription();
         const cur = sub && sub.options && sub.options.applicationServerKey;
@@ -551,7 +551,7 @@
         toast('この端末の通知を止めました');
       } else if (test) {
         const r = await callNotify({ type: 'test' });
-        toast(r.sent ? '送りました。少しすると届きます' : r.targets ? '送れませんでした。いったん止めて、もう一度受け取る設定にしてください' : '少し時間をあけて、もう一度お試しください');
+        toast(r.sent ? '送りました（少しすると届きます）' : r.targets ? '送れなかったので、いったん止めて、もう一度受け取る設定にしてください' : '少し時間をあけて、もう一度お試しください');
       }
     } catch (e) {
       toast(e && e.fnMissing ? '通知の準備ができていません' : msg(e));
@@ -1387,7 +1387,7 @@
       if (S.editDrink && S.editDrink._pending) {
         // まだ送っていない記録を直す：端末の中で直す。足したお酒も端末に置く
         const up = editOutbox(S.editDrink.id, (r) => ({ ...r, ...rows[0] }));
-        if (!up) throw new Error('この記録はもう送られています。閉じてからもう一度開いてください');
+        if (!up) throw new Error('この記録はもう送られているので、閉じてからもう一度開いてください');
         const at = new Date().toISOString();
         const more = rows.slice(1).map((r) => ({ id: newId(), ...r, user_id: S.user.id, created_at: at }));
         if (more.length) setOutbox(outbox().concat(more));
@@ -1430,7 +1430,7 @@
       const cups = newRows.reduce((a, r) => a + r.cups, 0);
       track(S.editDrink ? 'edit' : 'record', offline ? 'offline' : null);
       if (!offline) notifyWinIfAny();
-      if (offline && !S.editDrink) toast('電波がないので、この端末に置きました。つながったら送ります');
+      if (offline && !S.editDrink) toast('電波がないのでこの端末に置き、つながったら送ります');
       else toast(!S.editDrink ? `記録しました　${cups}杯・${fmtG(g)}`
         : newRows.length > 1 ? `${newRows.slice(1).map((r) => r.kind).join('・')}を追加しました` : '保存しました');
     } catch (e) {
@@ -1604,7 +1604,7 @@
           const ed = ymd(end) === ymd(new Date()) ? '今日' : `${end.getMonth() + 1}/${end.getDate()}`;
           html += '<div class="card health-card">'
             + `<div class="h-row"><span>アルコールが抜ける時刻</span><b>${ed} ${hm(end)}ごろ</b><small>${mdk(lastDay)} ${fmtG(v.g)}・体重 ${weightNow()}kg から計算</small></div>`
-            + '<p class="h-note">個人差があります。運転の判断には使わないでください</p></div>';
+            + '<p class="h-note">個人差があるので、運転の判断には使わないでください</p></div>';
         }
       }
     }
@@ -1645,7 +1645,7 @@
       + `<div class="h-row"><span>60g以上の日</span><b>${r4.binge}日</b></div>`
       + `<div class="h-row"><span>休肝日（週あたり）</span><b>${r4.days ? Math.round((r4.freeDays / r4.days) * 7 * 10) / 10 : 0}日</b></div>`
       + (r4.days < 7 ? '<p class="h-note">記録が少ないため参考値です</p>' : '')
-      + (p.sex ? '' : '<p class="h-note">性別が未設定です。<button type="button" class="link-btn inline-link" data-health-edit>入れる</button>と、目安が性別に合います</p>')
+      + (p.sex ? '' : '<p class="h-note">性別を<button type="button" class="link-btn inline-link" data-health-edit>入れる</button>と、目安が性別に合います</p>')
       + '<p class="src">基準：厚生労働省 飲酒ガイドライン（1日 男性40g・女性20g）</p></div>';
 
     // 体調と量の関係
@@ -1826,7 +1826,7 @@
   const SHARE_ICON = '<span class="ico" aria-label="共有ボタン">□↑</span>';
   const GUIDES = {
     'ios-safari': { title: 'iPhone の Safari', steps: [
-      `画面の下（または上）にある共有ボタン ${SHARE_ICON} を押す。見当たらないときは「…」から「共有」`,
+      `画面の下（または上）にある共有ボタン ${SHARE_ICON} を押す（見当たらないときは「…」から「共有」）`,
       '少し下にスクロールして「ホーム画面に追加」',
       '右上の「追加」を押す',
     ] },
@@ -1891,7 +1891,7 @@
     let html = '';
     if (isStandalone()) html += '<p class="a2hs-done">ホーム画面から開いています</p>';
     if (KIND === 'line' || KIND === 'inapp') {
-      html += `<div class="a2hs-warn"><p><b>${KIND === 'line' ? 'LINE' : 'アプリ'}の中では追加できません。</b>Safari か Chrome で開いてください</p>`
+      html += `<div class="a2hs-warn"><p><b>${KIND === 'line' ? 'LINE' : 'アプリ'}の中では追加できません</b><br>Safari か Chrome で開いてください</p>`
         + (KIND === 'line' ? `<a class="btn primary wide link-as-btn" href="${APP_URL}?openExternalBrowser=1">ブラウザで開く</a>` : '<p>メニューの「ブラウザで開く」から開けます</p>')
         + '</div>';
     }
@@ -2718,27 +2718,27 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
-    { id: '2026-12-29-7', title: '画面の整理', body: ['健康タブを短くしました。体調と量の関係は1枚にまとめ、週ごとの量は集計タブに移しました', '性別・体重・休肝日の目標は、設定の「記録」から変えられます。健康タブのいちばん下からも開けます', '集計タブは自分の数字を先に出し、「みんなの今日」をいちばん下にしました', '記録の「軒数」は、お酒の下の「＋ はしご酒」から足す形にしました'] },
+    { id: '2026-12-29-7', title: '画面の整理', body: ['健康タブの体調と量の関係を1枚にまとめ、週ごとの量は集計タブに移しました', '性別・体重・休肝日の目標は、設定の「記録」か健康タブのいちばん下から変えられます', '集計タブは自分の数字を先に出し、「みんなの今日」をいちばん下にしました', '記録の「軒数」は、お酒の下の「＋ はしご酒」から足す形にしました'] },
     { id: '2026-12-29-6', title: '使い方', body: ['設定の「使い方」に、Pintfit でできることをまとめました', 'それぞれの項目から、その画面へそのまま移れます'] },
-    { id: '2026-12-29-5', title: '設定を見やすく', body: ['設定は、項目の一覧から選んで開く形にしました。左上の「‹ 設定」で一覧に戻ります', '通知のオン・オフは一覧でそのまま切り替えられます。受け取る内容と時間は「受け取る内容と時間」から選べます'] },
-    { id: '2026-12-29-4', title: '水のリマインド', body: ['飲んでいる間、決まった間隔で「水を一杯どうぞ」と通知が届きます。その日ここまでの純アルコールも出ます', 'その日の最初の1杯から数えて、最後の記録から2時間たつと止まります', '設定の「通知」で、オン・オフと間隔（30〜90分）を選べます'] },
-    { id: '2026-12-29-3', title: '体調と量の関係・みんなの前の週', body: ['健康タブで、量やお酒、飲み終わった時間ごとに、二日酔いになった日の割合が見られます。体調の記録が5日分たまると出ます', '「みんなの今日」で、‹ › を押すと前の週も見られます。曜日を押すと、その日の人数と平均が出ます'] },
-    { id: '2026-12-29-2', title: '決まった時間の通知', body: ['飲んだ翌朝に、体調をきく通知が届きます。押すと体調の入力が開きます', '記録がない日の夜の通知と、月のはじめのふりかえりの通知もあります', '設定の「通知」で、それぞれのオン・オフと時刻を選べます'] },
-    { id: '2026-12-29', title: 'スマホへの通知', body: ['設定の「通知」で、この端末で通知を受け取れます', '自分の WIN に ❤️ が届いたとき、お知らせが出たときに届きます。だれかが勝ったときの通知は、オンにしたときだけ', 'iPhone はホーム画面に追加して開いたときに使えます'] },
-    { id: '2026-12-28', title: 'ブランデーとテキーラ', body: ['お酒の種類に「ブランデー」と「テキーラ」を足しました', '度数は40%で入ります。お酒に合わせて変えられます', 'テキーラのカクテルは、テキーラそのものの量（45ml）で数えます'] },
-    { id: '2026-12-27-3', title: '勝った人に ❤️', body: ['お知らせの「勝った人」で、♡ を押すと ❤️ を送れます。もう一度押すと取り消せます', '自分の WIN に ❤️ が届くと、お知らせに点がつきます。送った人のうち、名前を出している人の名前が出ます'] },
-    { id: '2026-12-27-2', title: 'CSV の取り込み', body: ['設定の「データ」から、飲酒記録を CSV で取り込めます。書き出した CSV や、ほかのアプリの記録を移せます', 'もう入っている記録は、二重にならないよう飛ばします'] },
-    { id: '2026-12-27', title: '電波がないときも記録', body: ['地下のお店など電波がないところで記録すると、この端末に置いておき、つながったら送ります', 'まだ送っていない記録には「未送信」と出ます。直したり消したりもできます', '電波がなくてもアプリを開けます。前に読んだ記録が出ます'] },
-    { id: '2026-12-26-4', title: '場所の候補', body: ['記録の「場所」の下に、最近行った場所が並びます。押すとそのまま入ります', '文字を入れると、名前に含むお店にしぼれます'] },
-    { id: '2026-12-26-3', title: '月のふりかえり', body: ['集計の「月ごと」の上に、その月のふりかえりが出ます。先月との比べ、いちばん飲んだ日、休肝日の連続、よく行ったお店など', '「画像にする」で、写真に保存したり友達に送ったりできます', '月が変わると、カレンダーの上に先月のふりかえりが出ます'] },
-    { id: '2026-12-26-2', title: 'よく飲むお酒', body: ['設定の「よく飲むお酒」で選んだお酒が、記録のときの一覧の上に出ます', '選んだ順に並びます。「お酒を足す」でも、その順に出ます'] },
-    { id: '2026-12-26', title: '果実酒', body: ['お酒の種類に「果実酒」を足しました。梅酒やあんず酒など', '量は果実酒そのものの量です。ソーダや水は含めません', '度数は12%で入ります。お酒に合わせて変えられます'] },
-    { id: '2026-12-25-3', title: 'ロゴでホームへ・勝利のひとこと', body: ['上の「Pintfit」を押すと、今日のカレンダーに戻って読み直します', 'WIN した日に、その日の画面から「勝利のひとこと」を入れられます。お知らせの「勝った人」に出ます'] },
-    { id: '2026-12-25-2', title: 'みんなの今日・勝った人のお知らせ', body: ['集計タブの上に「みんなの今日」。今日飲んでいる人の数と、1人あたりの量が見られます', '自分との戦いに勝った（WIN）人がいると、お知らせに届きます', '名前を出すかどうかは、設定の「表示名と公開」で選べます。出さないときは「だれか」になります'] },
-    { id: '2026-12-25', title: '＋1・王冠・行きたいお店', body: ['その日の記録の右にある「＋1」で、同じお酒をもう1杯足せます', 'カレンダーのマスは、ビール3L（純アルコール120g）でいっぱいになるようにしました', 'WIN は瓶ビールの王冠の形になりました', 'お店タブに「行きたいお店」。行ったら評価待ちに並びます', 'お店の評価に「好み」を足しました。入れなくても大丈夫です'] },
+    { id: '2026-12-29-5', title: '設定を見やすく', body: ['設定は項目の一覧から選んで開く形にし、左上の「‹ 設定」で一覧に戻るようにしました', '通知のオン・オフは一覧でそのまま切り替えられ、受け取る内容と時間は「受け取る内容と時間」から選べます'] },
+    { id: '2026-12-29-4', title: '水のリマインド', body: ['飲んでいる間、決まった間隔で「水を一杯どうぞ」と、その日ここまでの純アルコールが届きます', 'その日の最初の1杯から数えて、最後の記録から2時間たつと止まります', '設定の「通知」で、オン・オフと間隔（30〜90分）を選べます'] },
+    { id: '2026-12-29-3', title: '体調と量の関係・みんなの前の週', body: ['体調の記録が5日分たまると、健康タブで量やお酒、飲み終わった時間ごとの二日酔いの割合が見られます', '「みんなの今日」は ‹ › で前の週も見られ、曜日を押すとその日の人数と平均が出ます'] },
+    { id: '2026-12-29-2', title: '決まった時間の通知', body: ['飲んだ翌朝に体調をきく通知が届き、押すと体調の入力が開きます', '記録がない日の夜の通知と、月のはじめのふりかえりの通知もあります', '設定の「通知」で、それぞれのオン・オフと時刻を選べます'] },
+    { id: '2026-12-29', title: 'スマホへの通知', body: ['設定の「通知」で、この端末で通知を受け取れます', '自分の WIN に ❤️ が届いたときと、お知らせが出たときに届きます', 'だれかが勝ったときの通知は、オンにしたときだけ届きます', 'iPhone はホーム画面に追加して開いたときに使えます'] },
+    { id: '2026-12-28', title: 'ブランデーとテキーラ', body: ['お酒の種類に「ブランデー」と「テキーラ」を足しました', '度数は40%で入り、お酒に合わせて変えられます', 'テキーラのカクテルは、テキーラそのものの量（45ml）で数えます'] },
+    { id: '2026-12-27-3', title: '勝った人に ❤️', body: ['お知らせの「勝った人」で ♡ を押すと ❤️ を送れて、もう一度押すと取り消せます', '自分の WIN に ❤️ が届くと、お知らせに点がつきます', '送った人のうち、名前を出している人は名前が出ます'] },
+    { id: '2026-12-27-2', title: 'CSV の取り込み', body: ['設定の「データ」から、書き出した CSV やほかのアプリの飲酒記録を取り込めます', 'もう入っている記録は、二重にならないよう飛ばします'] },
+    { id: '2026-12-27', title: '電波がないときも記録', body: ['地下のお店など電波がないところで記録すると、この端末に置いておき、つながったら送ります', 'まだ送っていない記録には「未送信」と出て、直したり消したりもできます', '電波がなくてもアプリを開け、前に読んだ記録が出ます'] },
+    { id: '2026-12-26-4', title: '場所の候補', body: ['記録の「場所」の下に最近行った場所が並び、押すとそのまま入ります', '文字を入れると、名前に含むお店にしぼれます'] },
+    { id: '2026-12-26-3', title: '月のふりかえり', body: ['集計の「月ごと」の上に、先月との比べ、いちばん飲んだ日、休肝日の連続、よく行ったお店などのふりかえりが出ます', '「画像にする」で、写真に保存したり友達に送ったりできます', '月が変わると、カレンダーの上に先月のふりかえりが出ます'] },
+    { id: '2026-12-26-2', title: 'よく飲むお酒', body: ['設定の「よく飲むお酒」で選んだお酒が、記録のときの一覧の上に出ます', '選んだ順に並び、「お酒を足す」でもその順に出ます'] },
+    { id: '2026-12-26', title: '果実酒', body: ['お酒の種類に「果実酒」（梅酒やあんず酒など）を足しました', '量はソーダや水を含めない、果実酒そのものの量です', '度数は12%で入り、お酒に合わせて変えられます'] },
+    { id: '2026-12-25-3', title: 'ロゴでホームへ・勝利のひとこと', body: ['上の「Pintfit」を押すと、今日のカレンダーに戻って読み直します', 'WIN した日は、その日の画面から入れた「勝利のひとこと」がお知らせの「勝った人」に出ます'] },
+    { id: '2026-12-25-2', title: 'みんなの今日・勝った人のお知らせ', body: ['「みんなの今日」で、今日飲んでいる人の数と1人あたりの量が見られます', '自分との戦いに勝った（WIN）人がいると、お知らせに届きます', '名前を出すかどうかは設定の「表示名と公開」で選べ、出さないときは「だれか」になります'] },
+    { id: '2026-12-25', title: '＋1・王冠・行きたいお店', body: ['その日の記録の右にある「＋1」で、同じお酒をもう1杯足せます', 'カレンダーのマスは、ビール3L（純アルコール120g）でいっぱいになるようにしました', 'WIN は瓶ビールの王冠の形になりました', 'お店タブの「行きたいお店」は、行ったら評価待ちに並びます', 'お店の評価に、入れなくてもいい「好み」を足しました'] },
     { id: '2026-12-21', title: '見た目を選べるように', body: ['設定の「見た目」で、ビール・黒ビール・端末に合わせるから選べます', '健康タブで体重・血圧・睡眠を記録できます', '設定から記録を CSV で書き出せます'] },
     { id: '2026-12-20', title: '0.5杯とハイボールの量', body: ['杯数を 0.5杯ずつ入れられます', 'ハイボール・サワーの量を、氷を除いた中身の量にしました'] },
-    { id: '2026-12-19', title: 'ヘルスケアに送る', body: ['iPhone のヘルスケアに飲酒量を送れます。設定の「ヘルスケア」から'] },
+    { id: '2026-12-19', title: 'ヘルスケアに送る', body: ['設定の「ヘルスケア」から、iPhone のヘルスケアに飲酒量を送れます'] },
   ];
   const NEWS_KEY = 'pintfit.newsSeen';
   const ANN_KEY = 'pintfit.annSeen';
@@ -2958,17 +2958,17 @@
     const go = (to, label) => `<button type="button" class="guide-go" data-guide-go="${to}">${label}<i aria-hidden="true">›</i></button>`;
     const sec = (title, items, link) => `<h5 class="guide-h">${title}</h5><div class="guide-card"><ul>${items.map((x) => `<li>${x}</li>`).join('')}</ul>${link || ''}</div>`;
     const pushOk = !$('#pushGroup').hidden;
-    $('#guideBox').innerHTML = '<p class="hint guide-lead">飲んだ量を記録して、ふりかえるためのアプリです。できることを並べました。気になるところだけどうぞ</p>'
+    $('#guideBox').innerHTML = '<p class="hint guide-lead">飲んだ量を記録して、ふりかえるアプリです</p>'
       + sec('記録する', [
-        '「＋ 飲んだ」から、お酒と杯数を選ぶだけ。純アルコールの量は自動で出ます',
-        '1日は朝5時で区切ります。深夜に飲んだ分は前の日に入ります',
-        'その日の記録の「＋1」で、同じお酒をもう1杯',
+        '「＋ 飲んだ」でお酒と杯数を選ぶと、純アルコールの量が出ます',
+        '1日は朝5時で区切るので、深夜に飲んだ分は前の日に入ります',
+        'その日の記録の「＋1」で、同じお酒をもう1杯足せます',
         'お店の名前は、前に行ったところから選べます',
         '電波がない場所でも記録でき、つながったら送ります',
       ], go('record', '記録する'))
       + sec('カレンダー', [
         'マスは純アルコール120g（ビール3L）でいっぱいになります',
-        '120g に届いた日は王冠の WIN。その日の画面で「勝利のひとこと」を入れられます',
+        '120g に届いた日は王冠の WIN になり、その日の画面で「勝利のひとこと」を入れられます',
         '月が変わると、先月のふりかえりが上に出ます',
       ], go('tab:cal', 'カレンダーを開く'))
       + sec('健康', [
@@ -2978,20 +2978,20 @@
         '体重・血圧・睡眠も記録できます',
       ], go('tab:health', '健康を開く'))
       + sec('集計', [
-        '月ごと・曜日ごと・時間帯ごとの量、よく飲むお酒と場所',
+        '月ごと・曜日ごと・時間帯ごとの量と、よく飲むお酒や場所が見られます',
         '月のふりかえりは「画像にする」で保存や共有ができます',
-        '「みんなの今日」で、ほかの人が今日どれくらい飲んでいるか（人数と平均だけ）',
+        '「みんなの今日」で、ほかの人が今日どれくらい飲んでいるかを人数と平均で見られます',
       ], go('tab:stats', '集計を開く'))
       + sec('お店', [
-        '行ったお店に点をつけると、自分のティア表ができます。公開して見せることも',
+        '行ったお店に点をつけると自分のティア表ができ、公開もできます',
         '行きたいお店をメモしておけます',
       ], go('tab:shops', 'お店を開く'))
       + sec('みんなと', [
         'WIN した人は「お知らせ」に出て、❤️ を送り合えます',
-        '名前を出すかどうかは自分で選べます。出さないときは「だれか」になります',
+        '名前を出すかどうかは自分で選べ、出さないときは「だれか」になります',
       ], go('set:pub', '表示名と公開') + go('set:invite', '友達に紹介'))
       + (pushOk ? sec('通知', [
-        '❤️ が届いたとき、飲んだ翌朝の体調、飲んでいる間の水のリマインドなど',
+        '❤️ が届いたとき、飲んだ翌朝、飲んでいる間の水のリマインドなどに届きます',
         'どれを受け取るか、何時に届くかを選べます',
       ], go('set:push', '通知を設定する')) : '')
       + sec('あると便利', [
@@ -3135,8 +3135,8 @@
     const devTotal = (a.devices || []).reduce((s, d) => s + Number(d.users), 0);
     const homeTotal = Number(st.home || 0) + Number(st.browser || 0);
     const cohortCell = (v) => { const [x, y] = String(v || '0/0').split('/').map(Number); return y ? `${Math.round((x / y) * 100)}%<small>${x}/${y}</small>` : '—'; };
-    box.innerHTML = (fresh && since ? `<p class="hint">使われ方は ${since.getMonth() + 1}/${since.getDate()} から記録しています。それより前は記録の日付だけで数えます</p>` : '')
-      + (!since ? '<p class="hint">使われ方はまだ記録されていません。アプリが開かれると増えていきます</p>' : '')
+    box.innerHTML = (fresh && since ? `<p class="hint">使われ方は ${since.getMonth() + 1}/${since.getDate()} から記録していて、それより前は記録の日付だけで数えます</p>` : '')
+      + (!since ? '<p class="hint">使われ方は、アプリが開かれると記録されていきます</p>' : '')
       + '<div class="stats-grid">'
       + `<div class="card stat"><span>今日使った人</span><b>${n(a.dau)}人</b><small>開いたか記録した人</small></div>`
       + `<div class="card stat"><span>この7日</span><b>${n(a.wau)}人</b><small>30日では ${n(a.mau)}人</small></div>`
@@ -3252,7 +3252,7 @@
       + `<dl><div><dt>登録日</dt><dd>${dOr(r.created_at)}</dd></div><div><dt>最終ログイン</dt><dd>${dOr(r.last_sign_in_at)}</dd></div>`
       + `<div><dt>記録</dt><dd>${Number(r.drinks).toLocaleString('ja-JP')}件</dd></div><div><dt>最終記録</dt><dd>${dOr(r.last_drink_at)}</dd></div>`
       + `<div><dt>お店</dt><dd>${Number(r.shops).toLocaleString('ja-JP')}軒</dd></div></dl>${acts(r)}</div>`).join('')
-      + (rows.length > 300 ? `<p class="hint">ほか ${rows.length - 300}人。探すと絞りこめます</p>` : '')
+      + (rows.length > 300 ? `<p class="hint">ほか ${rows.length - 300}人は、探すと出ます</p>` : '')
       : `<p class="empty card">${q ? '見つかりません' : 'いません'}</p>`);
   }
   $('#adminUserQ').addEventListener('input', renderAdminUsers);
@@ -3274,14 +3274,14 @@
     const uid = box.dataset.uid, email = box.dataset.email || 'この人';
     let name, args, done;
     if (b.matches('[data-suspend]')) {
-      const reason = prompt(`${email} の利用を止めます。ログインできなくなり、記録も見られなくなります。\n理由のメモ（なくてもよい）`, '');
+      const reason = prompt(`${email} の利用を止めると、ログインできず記録も見られなくなります\n理由のメモ（なくてもよい）`, '');
       if (reason === null) return;
       name = 'admin_suspend_user'; args = { p_user: uid, p_reason: reason }; done = '利用を止めました';
     } else if (b.matches('[data-unsuspend]')) {
       if (!confirm(`${email} の利用を戻しますか？`)) return;
       name = 'admin_unsuspend_user'; args = { p_user: uid }; done = '利用を戻しました';
     } else {
-      const typed = prompt(`${email} を退会させると、記録もお店もすべて消え、元に戻せません。\n確かめるため、メールアドレスを入れてください`, '');
+      const typed = prompt(`${email} を退会させると、記録もお店もすべて消え、元に戻せません\n確かめるため、メールアドレスを入れてください`, '');
       if (typed === null) return;
       if (typed.trim().toLowerCase() !== String(box.dataset.email).toLowerCase()) { toast('メールアドレスが違うので、やめました'); return; }
       name = 'admin_delete_user'; args = { p_user: uid }; done = '退会させました';
@@ -3391,7 +3391,7 @@
         : '<p class="empty card">公開中のティア表はありません</p>';
     } catch (e) {
       $('#adminStats').innerHTML = '';
-      m.textContent = /not_admin/.test(String(e && e.message)) ? '管理者として確認できませんでした。ログインし直してください' : msg(e);
+      m.textContent = /not_admin/.test(String(e && e.message)) ? '管理者として確認できなかったので、ログインし直してください' : msg(e);
     }
   }
   $('#adminTiers').addEventListener('click', async (ev) => {
@@ -3442,7 +3442,7 @@
   // ---------- 友達に紹介 ----------
   const APP_URL = `${location.origin}${location.pathname}`;
   function inviteText() {
-    let t = `飲んだお酒の記録に「Pintfit」使ってる。お店のティア表も作れるよ🍺\n${APP_URL}?openExternalBrowser=1`;
+    let t = `飲んだお酒の記録に「Pintfit」使ってる\nお店のティア表も作れるよ🍺\n${APP_URL}?openExternalBrowser=1`;
     if (S.profile && S.profile.tier_public && $('#inviteTier').checked) t += `\n\n自分のお店ティア表\n${publicUrl()}&openExternalBrowser=1`;
     return t;
   }
@@ -3825,7 +3825,7 @@
     showSheet('#importSheet');
     const c = table.length ? importColumns(table[0]) : {};
     if (!table.length || (c.at < 0 && c.date < 0)) {
-      body.innerHTML = '<p class="empty card">日時の列が見つかりません。1行目に「日時」か「日付」の見出しがある CSV を選んでください</p>';
+      body.innerHTML = '<p class="empty card">日時の列が見つからないので、1行目に「日時」か「日付」の見出しがある CSV を選んでください</p>';
       go.hidden = true;
       return;
     }
@@ -3889,7 +3889,7 @@
       toast(`${done.toLocaleString('ja-JP')}件を取り込みました`);
     } catch (e) {
       if (added.length) { S.drinks = S.drinks.concat(added.map(norm)).sort(byTime); importRows = importRows.slice(done); renderAll(); }
-      m.textContent = (done ? `${done}件まで取り込みました。` : '') + msg(e);
+      m.textContent = msg(e) + (done ? `（${done}件まで取り込み済み）` : '');
       go.disabled = false;
       go.textContent = `残り ${importRows.length.toLocaleString('ja-JP')}件を取り込む`;
     }
@@ -3926,7 +3926,7 @@
 
   // ---------- 退会 ----------
   $('#deleteAccount').addEventListener('click', async () => {
-    if (!confirm('アカウントと、すべての記録を削除します。元には戻せません。')) return;
+    if (!confirm('アカウントとすべての記録を削除します\n元には戻せません')) return;
     const typed = prompt('削除する場合は「削除」と入力してください');
     if (typed == null) return;
     if (typed.trim() !== '削除') { toast('削除しませんでした'); return; }

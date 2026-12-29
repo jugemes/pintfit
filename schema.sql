@@ -1637,7 +1637,7 @@ begin
   cand as (
     select p.user_id, 'morning'::text as kind, (v_dday - 1)::text as ref_day,
            '今朝の体調はどうですか'::text as ttl,
-           ('昨日は純アルコール ' || round(g.g)::text || 'g でした。押すと体調を記録できます')::text as msg,
+           ('昨日は純アルコール ' || round(g.g)::text || 'g、押すと記録できます')::text as msg,
            ('./?open=cond&day=' || (v_dday - 1)::text)::text as link
       from prefs p join day_g g on g.user_id = p.user_id and g.day = v_dday - 1 and g.g > 0
      where p.morning_on and v_min >= p.m_off and v_min < p.m_off + 180
@@ -1650,7 +1650,7 @@ begin
        and not exists (select 1 from day_g g where g.user_id = p.user_id and g.day = v_dday)
     union all
     select p.user_id, 'month', to_char(v_dday - 1, 'YYYY-MM'),
-           extract(month from v_dday - 1)::integer || '月のふりかえり', 'できました。押すと見られます', './?open=review&m=' || to_char(v_dday - 1, 'YYYY-MM')
+           extract(month from v_dday - 1)::integer || '月のふりかえり', '押すと見られます', './?open=review&m=' || to_char(v_dday - 1, 'YYYY-MM')
       from prefs p
      where p.month_on and extract(day from v_dday) = 1 and v_min >= p.m_off and v_min < p.m_off + 180
        and exists (select 1 from day_g g where g.user_id = p.user_id and g.day >= date_trunc('month', v_dday - 1)::date and g.day < v_dday)
