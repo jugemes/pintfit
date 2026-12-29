@@ -31,7 +31,7 @@
 <link rel="manifest" href="manifest.json?v=3">
 <link rel="icon" type="image/png" href="icons/icon-192.png?v=2">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
-<link rel="stylesheet" href="style.css?v=58">
+<link rel="stylesheet" href="style.css?v=59">
 </head>
 <body>
 
@@ -286,9 +286,11 @@
 <div id="settingsSheet" class="sheet-wrap" hidden>
   <div class="sheet">
     <div class="sheet-head">
-      <h3>設定</h3>
+      <button type="button" class="link-btn set-back" id="setBack" hidden aria-label="設定に戻る">‹ 設定</button>
+      <h3 id="setTitle">設定</h3>
       <button type="button" class="link-btn" data-close>閉じる</button>
     </div>
+    <div class="set-menu">
     <p class="hint" id="setEmail"></p>
 
     <section class="set-sec">
@@ -300,18 +302,51 @@
       </div>
     </section>
 
-    <section class="set-sec">
+    <div class="set-group" id="pushGroup" hidden>
+      <h5>通知</h5>
+      <div id="pushQuick"></div>
+    </div>
+    <div class="set-group">
+      <h5>記録</h5>
+      <button type="button" class="set-row" data-set-page="fav"><span>よく飲むお酒</span><small id="rowFav"></small><i aria-hidden="true">›</i></button>
+      <button type="button" class="set-row" data-set-page="hk"><span>ヘルスケア</span><small id="rowHk"></small><i aria-hidden="true">›</i></button>
+      <button type="button" class="set-row" data-set-page="data"><span>CSV の書き出し・取り込み</span><i aria-hidden="true">›</i></button>
+    </div>
+    <div class="set-group">
+      <h5>公開と紹介</h5>
+      <button type="button" class="set-row" data-set-page="pub"><span>表示名と公開</span><small id="rowPub"></small><i aria-hidden="true">›</i></button>
+      <button type="button" class="set-row" data-set-page="invite"><span>友達に紹介</span><i aria-hidden="true">›</i></button>
+    </div>
+    <div class="set-group">
+      <h5>ログイン</h5>
+      <button type="button" class="set-row" data-set-page="mfa"><span>二段階認証</span><small id="rowMfa"></small><i aria-hidden="true">›</i></button>
+      <button type="button" class="set-row" data-set-page="passkey"><span>パスキー</span><i aria-hidden="true">›</i></button>
+      <button type="button" class="set-row" data-set-page="pw"><span>パスワード</span><i aria-hidden="true">›</i></button>
+    </div>
+    <div class="set-group">
+      <h5>そのほか</h5>
+      <button type="button" class="set-row" data-a2hs-open><span>ホーム画面に追加</span><small id="rowA2hs"></small><i aria-hidden="true">›</i></button>
+      <button type="button" class="set-row" id="adminRow" hidden><span>管理者メニュー</span><i aria-hidden="true">›</i></button>
+    </div>
+
+    <section class="set-sec set-end">
+      <button type="button" class="btn wide" id="logoutBtn">ログアウト</button>
+      <button type="button" class="link-btn danger-link" id="deleteAccount">アカウントを削除</button>
+    </section>
+    </div>
+
+    <section class="set-sec set-page" data-page="fav">
       <h4>よく飲むお酒</h4>
       <p class="hint">選んだ順に、記録のときの一覧の上に出ます</p>
       <div class="chips fav-kinds" id="favKinds"></div>
     </section>
 
-    <section class="set-sec" id="pushSec" hidden>
-      <h4>通知</h4>
+    <section class="set-sec set-page" data-page="push" id="pushSec" hidden>
+      <h4>通知の内容と時間</h4>
       <div id="pushBox"></div>
     </section>
 
-    <section class="set-sec">
+    <section class="set-sec set-page" data-page="invite">
       <h4>友達に紹介</h4>
       <label class="switch" id="inviteTierBox" hidden><input type="checkbox" id="inviteTier" checked><span>自分のティア表も送る</span></label>
       <button type="button" class="btn primary wide" id="inviteShare">紹介する</button>
@@ -321,7 +356,7 @@
       </div>
     </section>
 
-    <section class="set-sec">
+    <section class="set-sec set-page" data-page="hk">
       <h4>ヘルスケア</h4>
       <label class="switch"><input type="checkbox" id="hkToggle"><span>ヘルスケアに送る</span></label>
       <details class="howto" id="hkHowto">
@@ -342,13 +377,13 @@
       <p class="hint" id="hkNotIos" hidden>iPhone のみ</p>
     </section>
 
-    <section class="set-sec">
+    <section class="set-sec set-page" data-page="a2hs">
       <h4>ホーム画面に追加</h4>
       <p class="hint" id="a2hsState"></p>
       <button type="button" class="btn wide" data-a2hs-open>方法を見る</button>
     </section>
 
-    <section class="set-sec">
+    <section class="set-sec set-page" data-page="pub">
       <h4>表示名と公開</h4>
       <p class="hint">ティア表で公開されるのは店名・エリア・点数のみ</p>
       <label class="field"><span>表示名</span><input type="text" id="pubName" maxlength="30" placeholder="名無しの酒呑み"></label>
@@ -365,7 +400,7 @@
       <button type="button" class="btn primary wide" id="pubSave">保存</button>
     </section>
 
-    <section class="set-sec">
+    <section class="set-sec set-page" data-page="mfa">
       <h4>二段階認証</h4>
       <p class="hint" id="mfaStatus">…</p>
       <div id="mfaEnrollBox" hidden>
@@ -382,7 +417,7 @@
       <button type="button" class="btn primary wide" id="mfaBtn" hidden>二段階認証を有効にする</button>
     </section>
 
-    <section class="set-sec">
+    <section class="set-sec set-page" data-page="passkey">
       <h4>パスキー</h4>
       <div id="passkeyBox" hidden>
         <div id="passkeyList"></div>
@@ -392,13 +427,13 @@
       <p class="hint" id="passkeyNo" hidden>このブラウザでは使えません</p>
     </section>
 
-    <section class="set-sec" id="adminSec" hidden>
+    <section class="set-sec set-page" data-page="admin" id="adminSec" hidden>
       <h4>管理者</h4>
       <button type="button" class="btn primary wide" id="adminOpen">管理者メニュー</button>
     </section>
 
-    <section class="set-sec">
-      <h4>データ</h4>
+    <section class="set-sec set-page" data-page="data">
+      <h4>CSV の書き出し・取り込み</h4>
       <div class="row2">
         <button type="button" class="btn" id="csvDrinks">飲酒記録 CSV</button>
         <button type="button" class="btn" id="csvBody">体の記録 CSV</button>
@@ -411,17 +446,13 @@
       </div>
     </section>
 
-    <section class="set-sec">
+    <section class="set-sec set-page" data-page="pw">
       <h4>パスワード</h4>
       <label class="field"><span>新しいパスワード</span><input type="password" id="pwNew" minlength="6" autocomplete="new-password" placeholder="6文字以上"></label>
       <p id="pwMsg" class="msg" role="alert"></p>
       <button type="button" class="btn wide" id="pwSave">変更する</button>
     </section>
 
-    <section class="set-sec">
-      <button type="button" class="btn wide" id="logoutBtn">ログアウト</button>
-      <button type="button" class="link-btn danger-link" id="deleteAccount">アカウントを削除</button>
-    </section>
   </div>
 </div>
 
@@ -568,6 +599,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=1"></script>
-<script src="app.js?v=69"></script>
+<script src="app.js?v=70"></script>
 </body>
 </html>

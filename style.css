@@ -1039,3 +1039,35 @@ em.pending { font-style: normal; font-weight: 700; font-size: 11px; color: #fff;
 .cr-key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--amber); }
 .cr-key i.cr-hard { background: var(--brick); }
 .push-note { margin: 2px 2px 10px; }
+
+/* 設定：一覧と、その先のページ */
+#settingsSheet .set-page { display: none; }
+#settingsSheet .set-page.on { display: block; border-top: 0; margin-top: 0; padding-top: 4px; }
+#settingsSheet .set-page > h4 { display: none; }
+#settingsSheet.in-page .set-menu { display: none; }
+#settingsSheet .sheet-head { gap: 8px; }
+#settingsSheet .sheet-head h3 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-back { margin-left: -4px; padding-left: 4px; padding-right: 6px; white-space: nowrap; }
+.set-group { margin-top: 18px; }
+.set-group h5 { margin: 0 2px 6px; font-size: 13px; color: var(--muted); }
+.set-group > :not(h5) { border-radius: 0; }
+.set-row, .set-switch {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; margin: 0;
+  padding: 0 14px; border: 1px solid var(--hair); border-top: 0; background: var(--card);
+  font: inherit; font-size: 16px; font-weight: 700; color: var(--ink); text-align: left; cursor: pointer;
+}
+.set-group > h5 + * { border-top: 1px solid var(--hair); border-radius: 12px 12px 0 0; }
+.set-group > :last-child { border-radius: 0 0 12px 12px; }
+.set-group > h5 + :last-child { border-radius: 12px; }
+#pushQuick > * { border-radius: 0; }
+#pushQuick > :first-child { border-top: 1px solid var(--hair); border-radius: 12px 12px 0 0; }
+#pushQuick > :last-child { border-radius: 0 0 12px 12px; }
+#pushQuick > :only-child { border-radius: 12px; }
+.set-row span { flex: 1; min-width: 0; }
+.set-row small { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 400; color: var(--muted); }
+.set-row i { flex: none; font-style: normal; font-size: 22px; line-height: 1; color: var(--muted); }
+.set-row:active { background: var(--hair); }
+.set-switch { justify-content: space-between; flex-direction: row-reverse; }
+.set-switch span { flex: 1; }
+.set-end { margin-top: 22px; }
+#pushQuick { border: 0 !important; border-radius: 0 !important; }

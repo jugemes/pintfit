@@ -458,38 +458,46 @@
   }
   const myPushRow = () => (pushSub ? (S.pushRows || []).find((r) => r.endpoint === pushSub.endpoint) : null);
   async function renderPush() {
-    const sec = $('#pushSec'), box = $('#pushBox');
+    const sec = $('#pushSec'), box = $('#pushBox'), quick = $('#pushQuick');
+    // 一覧には、オン・オフか、詳しく見る行だけを出す
+    const show = (on) => { sec.hidden = !on; $('#pushGroup').hidden = !on; };
+    const note = (html, label) => {
+      box.innerHTML = html;
+      quick.innerHTML = `<button type="button" class="set-row" data-set-page="push"><span>この端末で受け取る</span><small>${label}</small><i aria-hidden="true">›</i></button>`;
+    };
     if (!S.ready.push) {
-      sec.hidden = !S.isAdmin;
-      box.innerHTML = '<p class="hint">Supabase で17回目の SQL を実行すると使えます</p>';
+      show(S.isAdmin);
+      note('<p class="hint">Supabase で17回目の SQL を実行すると使えます</p>', '準備中');
       return;
     }
-    sec.hidden = false;
+    show(true);
     if (!pushSupported()) {
-      box.innerHTML = DEVICE === 'ios' && !isStandalone()
-        ? '<p class="hint">ホーム画面に追加して開くと、通知を受け取れます</p><button type="button" class="btn wide" data-push-a2hs>ホーム画面に追加する方法</button>'
-        : '<p class="hint">このブラウザでは通知を受け取れません</p>';
+      if (DEVICE === 'ios' && !isStandalone()) note('<p class="hint">ホーム画面に追加して開くと、通知を受け取れます</p><button type="button" class="btn wide" data-push-a2hs>ホーム画面に追加する方法</button>', 'ホーム画面から');
+      else note('<p class="hint">このブラウザでは通知を受け取れません</p>', '使えません');
       return;
     }
     if (pushSub === undefined) {
-      box.innerHTML = '<p class="hint">確かめています…</p>';
+      note('<p class="hint">確かめています…</p>', '…');
       try { pushSub = await (await swReg()).pushManager.getSubscription(); } catch (_) { pushSub = null; }
     }
     const ready = await pushReady();
     if (ready === false) {
-      sec.hidden = !S.isAdmin;
-      box.innerHTML = '<p class="hint">Supabase で Edge Function「notify」を作ると使えます</p>';
+      show(S.isAdmin);
+      note('<p class="hint">Supabase で Edge Function「notify」を作ると使えます</p>', '準備中');
       return;
     }
     const row = myPushRow();
     if (Notification.permission === 'denied') {
-      box.innerHTML = '<p class="hint">通知が許可されていません。端末の設定で、Pintfit の通知をオンにしてください</p>';
+      note('<p class="hint">通知が許可されていません。端末の設定で、Pintfit の通知をオンにしてください</p>', '許可されていません');
       return;
     }
     if (!row || Notification.permission !== 'granted') {
       box.innerHTML = '<button type="button" class="btn primary wide" data-push-on>この端末で通知を受け取る</button>';
+      quick.innerHTML = '<label class="switch set-switch"><input type="checkbox" data-push-on><span>この端末で受け取る</span></label>';
       return;
     }
+    quick.innerHTML = '<label class="switch set-switch"><input type="checkbox" data-push-off checked><span>この端末で受け取る</span></label>'
+      + '<button type="button" class="set-row" data-set-page="push"><span>受け取る内容と時間</span><i aria-hidden="true">›</i></button>';
     const sw = (id, on, label) => `<label class="switch"><input type="checkbox" data-push-pref="${id}"${on ? ' checked' : ''}><span>${label}</span></label>`;
     const hh = (t) => String(t || '').slice(0, 5);
     const timeSel = (id, cur, hours, on) => `<select class="push-at" data-push-at="${id}"${on ? '' : ' disabled'} aria-label="時刻">`
@@ -514,7 +522,7 @@
   async function reloadPushRows() {
     try { S.pushRows = await fetchAll('push_subs', 'created_at'); } catch (_) { /* そのまま */ }
   }
-  $('#pushBox').addEventListener('click', async (ev) => {
+  async function onPushClick(ev) {
     const t = ev.target;
     if (t.closest('[data-push-a2hs]')) { openA2hs(); return; }
     const on = t.closest('[data-push-on]'), off = t.closest('[data-push-off]'), test = t.closest('[data-push-test]');
@@ -559,7 +567,9 @@
       btn.disabled = false;
       renderPush();
     }
-  });
+  }
+  $('#pushBox').addEventListener('click', onPushClick);
+  $('#pushQuick').addEventListener('click', onPushClick);
   const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf instanceof ArrayBuffer ? buf : buf.buffer)));
   $('#pushBox').addEventListener('change', async (ev) => {
     const c = ev.target.closest('[data-push-pref]');
@@ -2721,6 +2731,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2026-12-29-5', title: '設定を見やすく', body: ['設定は、項目の一覧から選んで開く形にしました。左上の「‹ 設定」で一覧に戻ります', '通知のオン・オフは一覧でそのまま切り替えられます。受け取る内容と時間は「受け取る内容と時間」から選べます'] },
     { id: '2026-12-29-4', title: '水のリマインド', body: ['飲んでいる間、決まった間隔で「水を一杯どうぞ」と通知が届きます。その日ここまでの純アルコールも出ます', 'その日の最初の1杯から数えて、最後の記録から2時間たつと止まります', '設定の「通知」で、オン・オフと間隔（30〜90分）を選べます'] },
     { id: '2026-12-29-3', title: '体調と量の関係・みんなの前の週', body: ['健康タブで、量やお酒、飲み終わった時間ごとに、二日酔いになった日の割合が見られます。体調の記録が5日分たまると出ます', '「みんなの今日」で、‹ › を押すと前の週も見られます。曜日を押すと、その日の人数と平均が出ます'] },
     { id: '2026-12-29-2', title: '決まった時間の通知', body: ['飲んだ翌朝に、体調をきく通知が届きます。押すと体調の入力が開きます', '記録がない日の夜の通知と、月のはじめのふりかえりの通知もあります', '設定の「通知」で、それぞれのオン・オフと時刻を選べます'] },
@@ -2926,8 +2937,37 @@
       if (error) toast(msg(error));
     }, 700);
   });
+  const SET_TITLES = { fav: 'よく飲むお酒', push: '通知の内容と時間', invite: '友達に紹介', hk: 'ヘルスケア', pub: '表示名と公開', mfa: '二段階認証', passkey: 'パスキー', data: 'CSV の書き出し・取り込み', pw: 'パスワード' };
+  function setPage(key) {
+    const sheet = $('#settingsSheet');
+    const page = key && sheet.querySelector(`.set-page[data-page="${key}"]`);
+    sheet.classList.toggle('in-page', !!page);
+    $$('#settingsSheet .set-page').forEach((p) => p.classList.toggle('on', p === page));
+    $('#setBack').hidden = !page;
+    $('#setTitle').textContent = page ? SET_TITLES[key] || '' : '設定';
+    sheet.querySelector('.sheet').scrollTop = 0;
+    if (!page) paintSetRows();
+    else track('settings', key);
+  }
+  function paintSetRows() {
+    const favs = favKinds();
+    $('#rowFav').textContent = favs.length ? favs.slice(0, 2).join('・') + (favs.length > 2 ? ` ほか${favs.length - 2}` : '') : 'なし';
+    $('#rowHk').textContent = DEVICE !== 'ios' ? 'iPhone のみ' : hkOn() ? 'オン' : 'オフ';
+    const nm = S.profile && S.profile.display_name;
+    $('#rowPub').textContent = nm || '未設定';
+    const ms = $('#mfaStatus').textContent;
+    $('#rowMfa').textContent = ms === 'オン' || ms === 'オフ' ? ms : '';
+    $('#rowA2hs').textContent = isStandalone() ? '追加済み' : '';
+  }
+  $('#settingsSheet').addEventListener('click', (ev) => {
+    const r = ev.target.closest('[data-set-page]');
+    if (r) { setPage(r.dataset.setPage); return; }
+    if (ev.target.closest('#setBack')) { setPage(null); return; }
+    if (ev.target.closest('#adminRow')) $('#adminOpen').click();
+  });
   function openSettings() {
     track('settings');
+    setPage(null);
     renderPush();
     renderFavKinds();
     $('#setEmail').textContent = S.user && S.user.email ? `ログイン中：${S.user.email}` : '';
@@ -2941,9 +2981,11 @@
     refreshMfa();
     refreshPasskeys();
     $('#adminSec').hidden = !S.isAdmin;
+    $('#adminRow').hidden = !S.isAdmin;
     paintHk();
     paintIced();
     $('#pwNew').value = ''; $('#pwMsg').textContent = '';
+    paintSetRows();
     showSheet('#settingsSheet');
   }
 
@@ -3383,6 +3425,7 @@
       S.mfaFactors = all.filter((f) => f.status === 'verified').sort((x, y) => String(x.created_at).localeCompare(String(y.created_at)));
       const n = S.mfaFactors.length;
       $('#mfaStatus').textContent = n ? 'オン' : 'オフ';
+      $('#rowMfa').textContent = n ? 'オン' : 'オフ';
       $('#mfaList').innerHTML = n > 1 ? S.mfaFactors.map((f, i) => `<div class="pk-row"><span>${i === 0 ? '認証アプリ' : `予備 ${i}`}<small>${f.created_at ? mdOf(new Date(f.created_at)) + ' 登録' : ''}</small></span>`
         + `<button type="button" class="link-btn" data-mfa-del="${esc(f.id)}">削除</button></div>`).join('') : '';
       $('#mfaAdd').hidden = !n || n >= 3;
