@@ -69,6 +69,8 @@ self.addEventListener('fetch', (e) => {
   const same = url.origin === self.location.origin;
   const cdn = url.hostname === 'cdn.jsdelivr.net';
   if (!same && !cdn) return;
+  // 紹介ページ（about/）はアプリとは別なので、ここでは扱わない
+  if (same && url.pathname.startsWith(new URL('about/', self.registration.scope).pathname)) return;
 
   // 画面そのもの：まず新しいものを取りに行き、だめなら（または遅ければ）残しておいたもの
   if (req.mode === 'navigate') {

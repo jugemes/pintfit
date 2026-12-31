@@ -637,6 +637,7 @@ details.howto summary { font-weight: 700; cursor: pointer; min-height: 40px; dis
 .a2hs-banner .btn { flex: none; min-height: 40px; padding: 0 14px; }
 .a2hs-x { flex: none; width: 36px; height: 40px; border: 0; background: none; color: var(--muted); font-size: 20px; }
 .a2hs-link { display: block; margin: 14px auto 0; }
+.about-link { display: block; width: fit-content; margin: 14px auto 0; font-size: 14px; color: var(--muted); }
 .a2hs-devs { margin: 4px 0 14px; }
 .a2hs-devs .chip { flex: 1; }
 .a2hs-guide { padding: 12px 14px 4px; margin-bottom: 10px; border-radius: 14px; background: var(--card); }
