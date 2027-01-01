@@ -1185,3 +1185,7 @@ input[type="date"]::-webkit-date-and-time-value { text-align: left; }
 /* その人の目安 */
 .h-row.my-edge b { color: var(--amber-deep); }
 .my-edge-note { margin: 6px 0 0; font-size: 13px; color: var(--amber-deep); font-weight: 700; }
+
+/* 休肝日の続き具合・お酒ごとの目安 */
+.h-row.streak b { color: var(--green, #5b8a3a); }
+.cr-mine .h-row b { color: var(--amber-deep); }

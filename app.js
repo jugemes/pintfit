@@ -2,7 +2,7 @@
   'use strict';
 
   // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
-  const APP_V = '94';
+  const APP_V = '95';
   const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
   if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
 
@@ -2327,6 +2327,32 @@
     box.hidden = !ask;
     box.innerHTML = ask ? `<div class="card ask-card cal-ask"><p class="ask-q">二日酔い<small>${mdk(ask)}（${wdk(ask)}）の翌朝</small></p>${condChips(ask)}</div>` : '';
   }
+  // 休肝日が何日続いているか、休肝日の目標を何週続けられたか
+  function freeStreakHtml(map, ws, w, fg, first) {
+    const today = todayKey();
+    let run = 0;
+    for (let k = countToday() ? today : addDays(today, -1); k >= first; k = addDays(k, -1)) {
+      const v = map.get(k);
+      if (v && v.g > 0) break;
+      run++;
+    }
+    // 先週までに続けて目標を達成した週の数
+    let prev = 0;
+    for (let s = addDays(ws, -7); s >= first; s = addDays(s, -7)) {
+      const r = rangeStats(map, s, addDays(s, 6));
+      if (r.days < 7 || r.freeDays < fg) break;
+      prev++;
+    }
+    let html = '';
+    if (run >= 2) html += `<div class="h-row streak"><span>休肝日の連続</span><b>${run}日目</b><small>${run >= 7 ? '体がしっかり休めています' : '続いています'}</small></div>`;
+    if (w.freeDays >= fg && prev >= 1) html += `<div class="h-row streak"><span>休肝日の目標（週${fg}日）</span><b>${prev + 1}週連続</b><small>今週も達成</small></div>`;
+    // 今週の残りの日で、まだ目標に届くときだけ出す
+    const from = countToday() ? addDays(today, 1) : today;
+    let rem = 0;
+    for (let k = from; k <= addDays(ws, 6); k = addDays(k, 1)) rem++;
+    if (w.freeDays < fg && prev >= 1 && rem >= fg - w.freeDays) html += `<div class="h-row streak"><span>休肝日の目標（週${fg}日）</span><b>${prev}週連続中</b><small>今週あと${fg - w.freeDays}日で${prev + 1}週になります</small></div>`;
+    return html;
+  }
   // 翌朝の体調の記録から、その人が二日酔いになりやすくなる量（はっきりしないときは null）
   function condLogsOf(map) {
     return Array.from(S.conditions, ([k, hv]) => ({ k, hv, v: map.get(k) })).filter((x) => x.v && x.v.g > 0);
@@ -2382,6 +2408,17 @@
     });
     const kinds = Array.from(byKind, ([label, list]) => ({ label, list })).filter((r) => r.list.length >= 2).sort((a, b) => b.list.length - a.list.length);
     if (kinds.length >= 2) html += '<h4 class="cr-h">お酒ごと（その日いちばん多く飲んだもの）</h4>' + rowsHtml(kinds);
+    // お酒ごとのあなたの目安（そのお酒の日が5日以上あって、量の違いがはっきりしたもの）を、いつもの1杯で数える
+    const mine = kinds.map((r) => ({ label: r.label, e: condEdge(r.list) })).filter((r) => r.e).map((r) => {
+      const ds = S.drinks.filter((d) => d.kind === r.label && alc(d) > 0);
+      const mid = (a) => { a.sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : 0; };
+      const one = mid(ds.map((d) => alc(d) / (Number(d.cups) || 1)));
+      // 少なめに言うため、0.5杯きざみで切り捨てる
+      return { ...r, ml: mid(ds.map((d) => Number(d.volume_ml) || 0)), cups: one ? Math.floor((r.e / one) * 2) / 2 : 0 };
+    });
+    if (mine.length) {
+      html += '<h4 class="cr-h">お酒ごとのあなたの目安</h4><div class="cr-mine">' + mine.map((r) => `<div class="h-row"><span>${esc(r.label)}</span><b>${r.cups ? `${r.cups}杯まで` : `${r.e}g まで`}</b><small>${r.e}g・いつもの1杯${r.ml ? `（${r.ml}ml）` : ''}で数えています</small></div>`).join('') + '</div>';
+    }
     // 遅くまで飲んだ日（最後の1杯が0時を過ぎたか）
     const late = logs.filter((x) => x.v.items.some((r) => r._d.getHours() < DAY_START_H));
     const early = logs.filter((x) => !late.includes(x));
@@ -2436,6 +2473,7 @@
       + `<p class="h-note">${left >= 0 ? `目安まで ${fmtG(left)}${left >= 14 ? `（中ジョッキ ${Math.floor(left / 14)}杯ほど）` : ''}` : `目安より ${fmtG(-left)} 多め`}</p>`
       + (myEdge ? `<div class="h-row my-edge"><span>あなたの1日の目安</span><b>${myEdge}g まで</b><small>翌朝の体調の記録から（中ジョッキ ${Math.round(myEdge / 14 * 10) / 10}杯ほど）</small></div>` : '')
       + `<div class="h-row"><span>休肝日</span><b>${w.freeDays}日</b><small>目標 ${fg}日${w.freeDays >= fg ? '・達成' : ''}</small></div>`
+      + freeStreakHtml(map, ws, w, fg, first)
       + '<div class="week-dots">' + Array.from({ length: 7 }, (_, i) => {
         const k = addDays(ws, i);
         const v = map.get(k);
@@ -2807,6 +2845,7 @@
     return {
       y, m, list, days, g, ml, dDays, rest: Math.max(0, days - dDays), wins, binge, top, best,
       week: days ? (g / days) * 7 : 0,
+      cond: (() => { let n = 0, ok = 0; map.forEach((v, day) => { if (v.g > 0 && S.conditions.has(day)) { n++; if (!S.conditions.get(day)) ok++; } }); return { n, ok }; })(),
       topKind: topKind ? topKind[0] : '', topPlace: topPlace ? { name: topPlace.name, days: topPlace.days.size } : null, newPlaces,
       done: end <= parseYmd(todayKey()),
     };
@@ -2822,7 +2861,8 @@
     }
     const rows = [
       ['1週間あたり', `${fmtG(r.week)}${comp ? `<small>${comp}</small>` : ''}`],
-      ['目安（週140g）', r.week <= WEEK_GUIDE_G ? 'おさまっている' : `${Math.round(r.week - WEEK_GUIDE_G)}g こえている`],
+      [`適量の目安（週${WEEK_GUIDE_G}g）`, r.week <= WEEK_GUIDE_G ? '範囲内' : `${Math.round(r.week - WEEK_GUIDE_G)}g 多め`],
+      r.cond.n ? ['翌朝の体調', `二日酔いなし ${r.cond.ok}日<small>体調を記録した ${r.cond.n}日のうち${p.cond.n ? `（先月 ${p.cond.n}日のうち ${p.cond.ok}日）` : ''}</small>`] : null,
       r.top ? ['いちばん飲んだ日', `${mdOf(parseYmd(r.top.day))}<small>ビール ${fmtMl(beerMl(r.top.g))} ぶん</small>`] : null,
       ['休肝日の連続', r.best ? `いちばん長くて ${r.best}日` : 'なし'],
       r.binge ? ['たくさん飲んだ日（60g以上）', `${r.binge}日`] : null,
@@ -3653,6 +3693,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2027-01-01-4', title: '休肝日の続き具合・お酒ごとの目安', body: ['健康タブの今週に、休肝日が何日続いているかと、休肝日の目標を何週続けられたかが出ます', '月のふりかえりに、二日酔いなしの日の数が出ます（先月とくらべられます）', '体調の記録がたまると、体調と量の関係に「お酒ごとのあなたの目安」が、いつもの1杯で何杯までかで出ます'] },
     { id: '2027-01-01-3', title: '翌朝の体調をすぐ入れられるように', body: ['飲んだ次の日は、カレンダーの上でも翌朝の二日酔いをワンタップで入れられます', 'Android は、翌朝の通知の「なし」を押すだけで記録できます', '体調の記録が5日分たまると、健康タブの今週に「あなたの1日の目安」が出ます', 'その日の量があなたの目安を超えたときは、その日の画面でお知らせします'] },
     { id: '2027-01-01-2', title: 'お店に来た日・地図で探す', body: ['お店の評価の画面のいちばん下に、来店した日が並びます', '日付を押すと、その日の記録が開きます', '行きたいお店の画面の「地図で探す」で、店名とエリアから地図を開けます', 'メモに書いたリンクも、そこから開けます'] },
     { id: '2027-01-01', title: 'お店の名前の直し方・行きたいお店のメモ', body: ['お店の評価の画面で「ちがう名前で入れた来店」を選ぶと、その名前で入れた記録をこのお店の名前に直せます', '店名を、もう登録してあるお店の名前に変えると、来店の記録をそちらにまとめられます', '行きたいお店のメモは、何行でも書けるようになりました（1000文字まで）'] },
