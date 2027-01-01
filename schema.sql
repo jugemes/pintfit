@@ -517,11 +517,14 @@ create table if not exists public.wish_shops (
   user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
   name        text not null check (char_length(name) between 1 and 80),
   area        text check (char_length(area) <= 60),
-  memo        text check (char_length(memo) <= 200),
+  memo        text check (char_length(memo) <= 1000),
   created_at  timestamptz not null default now()
 );
 
 create index if not exists wish_shops_user_idx on public.wish_shops (user_id);
+-- メモは何行でも書けるように、1000文字まで（前は200文字）
+alter table public.wish_shops drop constraint if exists wish_shops_memo_check;
+alter table public.wish_shops add constraint wish_shops_memo_check check (char_length(memo) <= 1000);
 
 alter table public.wish_shops enable row level security;
 

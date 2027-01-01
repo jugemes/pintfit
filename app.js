@@ -2,7 +2,7 @@
   'use strict';
 
   // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
-  const APP_V = '91';
+  const APP_V = '92';
   const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
   if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
 
@@ -3028,7 +3028,8 @@
     $('#wishBox').hidden = !can('wish');
     $('#wishList').innerHTML = wl.length
       ? wl.map((w) => `<button type="button" class="wish-item" data-wish="${esc(w.id)}"><b>${esc(w.name)}</b>`
-        + `<small>${esc([w.area, w.memo].filter(Boolean).join('・'))}</small></button>`).join('')
+        + `<small>${esc(w.area || '')}</small>`
+        + (w.memo ? `<small class="wish-memo">${esc(w.memo)}</small>` : '') + '</button>').join('')
       : '<p class="wish-empty">まだありません</p>';
     $('#pendingBox').hidden = !pend.length;
     $('#pendingList').innerHTML = pend.map((p) => `<button type="button" class="card shop-card pending" data-pending="${esc(p.name)}">`
@@ -3131,10 +3132,32 @@
     $('#sComment').value = s ? s.comment || '' : '';
     S.scores = s ? { taste: s.score_taste, vibe: s.score_vibe, value: s.score_value, fav: s.score_fav } : { taste: 3, vibe: 3, value: 3, fav: null };
     $('#favField').hidden = !can('fav');
+    fillMerge(s ? s.name : name || '');
     paintStars();
     renderHistory(s);
     showSheet('#shopSheet');
   }
+  // まだ評価していない場所（名前のまちがいなど）を、このお店の記録としてまとめられるようにする
+  function fillMerge(name) {
+    const key = keyOf(name);
+    const list = pendingShops().filter((p) => keyOf(p.name) !== key);
+    $('#sMergeBox').hidden = !list.length;
+    $('#sMerge').innerHTML = '<option value="">まとめない</option>'
+      + list.map((p) => `<option value="${esc(p.name)}">${esc(p.name)}（来店 ${p.days.size}回）</option>`).join('');
+  }
+  // 名前がそろう記録の場所を、まとめて新しい名前に直す（直した来店の回数を返す）
+  async function renamePlaces(names, to) {
+    const keys = new Set(names.filter(Boolean).map(keyOf));
+    keys.delete(keyOf(to));
+    const rows = S.drinks.filter((r) => keys.has(keyOf(r.place)) && !r._pending);
+    if (!rows.length) return 0;
+    const ids = rows.map((r) => r.id);
+    const up = await sb.from('drinks').update({ place: to }).in('id', ids);
+    if (up.error) throw up.error;
+    S.drinks.forEach((r) => { if (ids.includes(r.id)) r.place = to; });
+    return new Set(rows.map((r) => r._day)).size;
+  }
+
   function renderHistory(shop) {
     const box = $('#shopHistory');
     // 入力した順（古い順）に並べる。いちばん下が今の評価
@@ -3174,11 +3197,30 @@
     if (!name) { m.textContent = '店名を入れてください'; return; }
     // 「＋ お店」で、もうあるお店の名前を入れたときは、そのお店の評価を更新する
     let target = S.editShop;
+    const mergeName = $('#sMerge').value;
     const same = findShopByName(name, target ? target.id : undefined);
-    if (same) {
-      if (target) { m.textContent = `「${same.name}」は登録済みです`; return; }
-      target = same;
+    if (same && target) {
+      // 名前のまちがいで同じお店が2つになっていたときは、正しいほうにまとめる
+      if (!confirm(`「${same.name}」はもう登録されています\n「${target.name}」の来店の記録を「${same.name}」にまとめて、「${target.name}」は消しますか？\n（評価は「${same.name}」のものが残ります）`)) return;
+      const btn = $('#shopSave');
+      btn.disabled = true;
+      try {
+        const n = await renamePlaces([target.name, mergeName], same.name);
+        const del = await sb.from('shops').delete().eq('id', target.id);
+        if (del.error) throw del.error;
+        S.shops = S.shops.filter((x) => x.id !== target.id);
+        S.reviews = S.reviews.filter((r) => r.shop_id !== target.id);
+        closeSheets(); renderAll();
+        track('shop_merge');
+        toast(`「${same.name}」にまとめました` + (n ? `（来店 ${n}回ぶんの記録も直しました）` : ''));
+      } catch (e) {
+        m.textContent = msg(e);
+      } finally {
+        btn.disabled = false;
+      }
+      return;
     }
+    if (same) target = same;
     const oldName = target ? target.name : null;
     const payload = {
       name,
@@ -3222,20 +3264,14 @@
           if (!del.error) S.wishes = S.wishes.filter((w) => !wDone.includes(w));
         } catch (_) { /* 何もしない */ }
       }
-      // 店名を変えたときは、これまでの飲んだ記録の場所も新しい名前にそろえる
-      if (oldName && oldName !== row.name) {
-        const ids = S.drinks.filter((r) => keyOf(r.place) === keyOf(oldName)).map((r) => r.id);
-        if (ids.length) {
-          const up = await sb.from('drinks').update({ place: row.name }).in('id', ids);
-          if (up.error) throw up.error;
-          S.drinks.forEach((r) => { if (ids.includes(r.id)) r.place = row.name; });
-        }
-      }
+      // 店名を変えたとき・ちがう名前の来店を選んだときは、これまでの飲んだ記録の場所も新しい名前にそろえる
+      // （大文字小文字や空白だけのちがいも、表示の名前にそろえる）
+      const fixed = await renamePlaces([oldName !== row.name ? oldName : null, mergeName], row.name);
       closeSheets(); renderAll();
       const left = pendingShops().length;
       if (left && S.tab === 'shops') window.scrollTo(0, 0); // 評価待ちはお店タブのいちばん上
       track('shop');
-      toast(`${row.name} は ${tierOf(shopAvg(row))}ランク` + (left ? `　評価待ちあと${left}軒` : ''));
+      toast(`${row.name} は ${tierOf(shopAvg(row))}ランク` + (fixed ? `（来店 ${fixed}回ぶんの記録も直しました）` : '') + (left ? `　評価待ちあと${left}軒` : ''));
     } catch (e) {
       m.textContent = msg(e);
     } finally {
@@ -3528,6 +3564,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2027-01-01', title: 'お店の名前の直し方・行きたいお店のメモ', body: ['お店の評価の画面で「ちがう名前で入れた来店」を選ぶと、その名前で入れた記録をこのお店の名前に直せます', '店名を、もう登録してあるお店の名前に変えると、来店の記録をそちらにまとめられます', '行きたいお店のメモは、何行でも書けるようになりました（1000文字まで）'] },
     { id: '2026-12-29-10', title: '話して入力', body: ['記録の画面の上にある「話して入力」で、飲んだものを話すと入ります', 'マイクを押して話し、話し終わったらもう一度押すと入ります（黙ると自動で止まります）', '何回でも続けて話せて、2回目からは前の続きに足されます', '「生中2杯とハイボール1杯、しみずで」「日本酒2合、8時から」のように話します', '「そのあと○○で」と話すと、はしご酒として2軒目に入ります', '入るだけで保存はされないので、内容を見て「記録する」を押してください'] },
     { id: '2026-12-29-9', title: '割り勘', body: ['お店ごとに金額・払った人・いた人を入れると、だれがだれにいくら渡すかが出ます', 'その日の画面のいちばん下の「割り勘を計算する」か、設定の「割り勘」から開けます', '途中の店だけ来た人や先に帰った人は、そのお店の「いた人」から外します', '結果はコピーして LINE などに貼れます'] },
     { id: '2026-12-29-8', title: 'みんなの行きたいお店', body: ['お店タブのいちばん下に、みんなが行きたいお店を多い順に出しました', '「＋ 行きたい」で、自分の行きたいお店に足せます', 'だれが入れたかとメモは出ず、人数だけが出ます', '出したくないときは、設定の「表示名と公開」で外せます'] },
@@ -3919,7 +3956,7 @@
   });
   // ---------- 分析 ----------
   const FEATURE_NAMES = {
-    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', wish: '行きたいお店', win_comment: '勝利のひとこと', split: '割り勘', voice: '話して入力', voice_err: '話して入力（聞き取れず）', voice_reconnect: '話して入力（つなぎ直し）', voice_sr: '話して入力（聞き取りの記録）',
+    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', shop_merge: 'お店をまとめる', wish: '行きたいお店', win_comment: '勝利のひとこと', split: '割り勘', voice: '話して入力', voice_err: '話して入力（聞き取れず）', voice_reconnect: '話して入力（つなぎ直し）', voice_sr: '話して入力（聞き取りの記録）',
     body: '体の記録', review_img: 'ふりかえりの画像', csv_export: 'CSV 書き出し', csv_import: 'CSV 取り込み', news: 'お知らせを見る',
     settings: '設定を開く', fav_kinds: 'よく飲むお酒', theme: '見た目を変える',
   };

@@ -813,6 +813,9 @@ details.howto summary { font-weight: 700; cursor: pointer; min-height: 40px; dis
 .wish-item b { display: block; font-size: 16px; }
 .wish-item small { display: block; color: var(--muted); font-size: 13px; }
 .wish-item small:empty { display: none; }
+.wish-item .wish-memo { white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px; }
+#sMerge { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); font-size: 16px; color: var(--ink); }
+.field-note { display: block; margin-top: 6px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .wish-empty { margin: 0; padding: 14px 0; color: var(--muted); font-size: 14px; }
 
 /* お知らせ */
