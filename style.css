@@ -1200,3 +1200,10 @@ input[type="date"]::-webkit-date-and-time-value { text-align: left; }
 .wd-bars .most { color: var(--amber-deep); }
 /* 飲むペース */
 .pace-note { margin: 6px 0 0; font-size: 13px; color: var(--ink-soft, #7a6a58); }
+
+/* 休肝日の曜日 */
+.wd-pick { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.wd-pick .chip { padding: 8px 0; justify-content: center; }
+.week-dots .plan i { border: 1px dashed var(--green); color: var(--green); font-size: 10px; }
+.review-banner + .review-banner { margin-top: 8px; }
+.review-banner.year { border-left-color: var(--green); }

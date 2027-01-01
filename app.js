@@ -2,7 +2,7 @@
   'use strict';
 
   // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
-  const APP_V = '96';
+  const APP_V = '97';
   const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
   if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
 
@@ -1864,7 +1864,7 @@
     renderAll();
     track('plus1');
     notifyWinIfAny();
-    toast(`${up.kind} ${fmtMl(up.volume_ml)} × ${up.cups}`);
+    toast(`${up.kind} ${fmtMl(up.volume_ml)} × ${up.cups}${paceTip(todayKey())}`);
   }
 
   // ---------- 記録フォーム ----------
@@ -2216,7 +2216,7 @@
       track(S.editDrink ? 'edit' : 'record', offline ? 'offline' : null);
       if (!offline) notifyWinIfAny();
       if (offline && !S.editDrink) toast('電波がないのでこの端末に置き、つながったら送ります');
-      else toast(!S.editDrink ? `記録しました　${cups}杯・${fmtG(g)}`
+      else toast(!S.editDrink ? `記録しました　${cups}杯・${fmtG(g)}${paceTip(row._day)}`
         : newRows.length > 1 ? `${newRows.slice(1).map((r) => r.kind).join('・')}を追加しました` : '保存しました');
     } catch (e) {
       m.textContent = msg(e);
@@ -2253,6 +2253,7 @@
     return prof().weight_kg ? Number(prof().weight_kg) : null;
   }
   const riskG = () => RISK_G[prof().sex] || RISK_G.female;
+  const freeWdays = () => (Array.isArray(prof().free_wdays) ? prof().free_wdays.map(Number) : []);
   const freeGoal = () => (prof().goal_free_days != null ? Number(prof().goal_free_days) : DEFAULT_FREE_DAYS);
   const addDays = (key, n) => { const d = parseYmd(key); return ymd(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
   const mondayOf = (key) => addDays(key, -((parseYmd(key).getDay() + 6) % 7));
@@ -2340,6 +2341,19 @@
     const h = span + 0.5;
     return { h, perH: v.g / h };
   }
+  // 今飲んでいる日のペースが速めなら、記録したときに一言（1日1回まで）
+  function paceTip(day) {
+    if (day !== todayKey()) return '';
+    const v = byDayMap(S.drinks).get(day);
+    const pc = paceOf(v);
+    if (!pc || pc.perH < PACE_FAST_G) return '';
+    const last = Math.max(...v.items.map((r) => r._d.getTime()));
+    if (Date.now() - last > 3 * 3600e3) return '';
+    const key = 'pintfit:paceTip:' + (S.user ? S.user.id : '');
+    try { if (localStorage.getItem(key) === day) return ''; localStorage.setItem(key, day); } catch (_) { /* なくてもよい */ }
+    track('pace_tip');
+    return `（1時間あたり ${fmtG(pc.perH)} と速めなので、少しゆっくりめに）`;
+  }
   const fmtHours = (h) => { const t = Math.round(h * 6) * 10, hh = Math.floor(t / 60), mm = t % 60; return hh ? `${hh}時間${mm ? mm + '分' : ''}` : `${mm}分`; };
   // 曜日ごとの飲んだ日の割合（直近12週）
   function weekdayHtml(map) {
@@ -2365,6 +2379,8 @@
     if (rate[most] > rate[least]) {
       html += `<div class="h-row"><span>飲むことが多い</span><b>${names[most]}曜</b><small>${c[most].n}回のうち ${c[most].d}回</small></div>`
         + `<div class="h-row"><span>休肝日にしやすい</span><b>${names[least]}曜</b><small>${c[least].n}回のうち ${c[least].n - c[least].d}回が休肝日</small></div>`;
+      const dow = (least + 1) % 7; // 日曜 = 0 にそろえる
+      if (!freeWdays().includes(dow)) html += `<p class="h-foot"><button type="button" class="link-btn" data-plan-wd="${dow}">${names[least]}曜を休肝日の曜日にする</button></p>`;
     }
     return html + '<p class="h-note small">直近12週で、飲んだ日の割合です（休肝日を決めるときの参考に）</p></div>';
   }
@@ -2523,7 +2539,8 @@
         const k = addDays(ws, i);
         const v = map.get(k);
         const st = k > today ? 'future' : k < first ? 'none' : v && v.g > 0 ? 'drank' : k === today && !countToday() ? 'future' : 'free';
-        return `<span class="${st}">${wdk(k)}<i>${st === 'free' ? '休' : st === 'drank' ? Math.round(v.g) : ''}</i></span>`;
+        const plan = st === 'future' && freeWdays().includes(parseYmd(k).getDay());
+        return `<span class="${st}${plan ? ' plan' : ''}">${wdk(k)}<i>${st === 'free' ? '休' : st === 'drank' ? Math.round(v.g) : plan ? '予定' : ''}</i></span>`;
       }).join('') + '</div>'
       + '</div>';
 
@@ -2558,15 +2575,38 @@
   }
   $('#healthBody').addEventListener('click', (ev) => {
     if (ev.target.closest('#healthEdit2, [data-health-edit]')) openHealth();
+    const pw = ev.target.closest('[data-plan-wd]');
+    if (pw && S.user) planWday(Number(pw.dataset.planWd));
     if (ev.target.closest('#bodyAdd')) openBody(todayKey());
     const bd = ev.target.closest('[data-body]');
     if (bd) openBody(bd.dataset.body);
   });
+  $('#hWdays').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-wd]');
+    if (!b) return;
+    b.classList.toggle('on');
+    // 選んだ曜日の数が目標より多ければ、目標もそろえる
+    const n = $$('#hWdays [data-wd].on').length;
+    if (n > Number($('#hFree').value)) $('#hFree').value = String(n);
+  });
+  async function planWday(dow) {
+    const wd = Array.from(new Set(freeWdays().concat(dow)));
+    const goal = Math.max(freeGoal(), wd.length);
+    const { data, error } = await sb.from('profiles').upsert({ user_id: S.user.id, free_wdays: wd, goal_free_days: goal }).select().single();
+    if (error) { toast(msg(error)); return; }
+    S.profile = data;
+    renderAll();
+    track('plan_wday');
+    toast(`${'日月火水木金土'[dow]}曜を休肝日の曜日にしました（夕方の通知は、健康タブのいちばん下から選べます）`);
+  }
   function openHealth() {
     const p = prof();
     $('#hSex').value = p.sex || '';
     $('#hWeight').value = p.weight_kg != null ? Number(p.weight_kg) : '';
     $('#hFree').value = String(freeGoal());
+    const wd = freeWdays();
+    $$('#hWdays [data-wd]').forEach((b) => b.classList.toggle('on', wd.includes(Number(b.dataset.wd))));
+    $('#hFreeNotify').checked = !!p.free_notify;
     $('#healthMsg').textContent = '';
     showSheet('#healthSheet');
   }
@@ -2585,6 +2625,8 @@
         sex: $('#hSex').value || null,
         weight_kg: weight,
         goal_free_days: Number($('#hFree').value),
+        free_wdays: $$('#hWdays [data-wd].on').map((b) => Number(b.dataset.wd)),
+        free_notify: $('#hFreeNotify').checked,
       }).select().single();
       if (error) throw error;
       S.profile = data;
@@ -2849,8 +2891,9 @@
   }
 
   // ---------- 月のふりかえり ----------
-  function monthSummary(y, m) {
-    const start = new Date(y, m, 1), end = new Date(y, m + 1, 1);
+  function monthSummary(y, m) { return rangeSummary(y, m, new Date(y, m, 1), new Date(y, m + 1, 1)); }
+  function yearSummary(y) { return rangeSummary(y, -1, new Date(y, 0, 1), new Date(y + 1, 0, 1)); }
+  function rangeSummary(y, m, start, end) {
     const sk = ymd(start), ek = ymd(end);
     const list = S.drinks.filter((r) => r._day >= sk && r._day < ek);
     const days = trackedDays(start, end);
@@ -2894,7 +2937,8 @@
       week: days ? (g / days) * 7 : 0,
       cond: (() => { let n = 0, ok = 0; map.forEach((v, day) => { if (v.g > 0 && S.conditions.has(day)) { n++; if (!S.conditions.get(day)) ok++; } }); return { n, ok }; })(),
       topKind: topKind ? topKind[0] : '', topPlace: topPlace ? { name: topPlace.name, days: topPlace.days.size } : null, newPlaces,
-      done: end <= parseYmd(todayKey()),
+      done: end <= parseYmd(todayKey()), places: placeDays.size,
+      months: Array.from({ length: 12 }, (_, i) => { const a = ymd(new Date(y, i, 1)), b = ymd(new Date(y, i + 1, 1)); let t = 0; map.forEach((v, k) => { if (k >= a && k < b) t += v.g; }); return t; }),
     };
   }
   function reviewHtml(y, m) {
@@ -2921,9 +2965,31 @@
       + `<button type="button" class="link-btn" data-review-img="${y}-${m}">画像にする</button></div>`
       + `<dl>${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl></div>`;
   }
+  function yearReviewHtml(y) {
+    const r = yearSummary(y);
+    if (!r.list.length) return '';
+    const p = yearSummary(y - 1);
+    const mi = r.months.indexOf(Math.max(...r.months));
+    const rows = [
+      ['純アルコール', `${fmtG(r.g)}<small>ビール ${fmtMl(beerMl(r.g))} ぶん</small>`],
+      ['1週間あたり', `${fmtG(r.week)}${p.list.length && p.days ? `<small>去年は ${fmtG(p.week)}</small>` : ''}`],
+      [`適量の目安（週${WEEK_GUIDE_G}g）`, r.week <= WEEK_GUIDE_G ? '範囲内' : `${Math.round(r.week - WEEK_GUIDE_G)}g 多め`],
+      ['飲んだ日・休肝日', `${r.dDays}日・${r.rest}日`],
+      ['休肝日の連続', r.best ? `いちばん長くて ${r.best}日` : 'なし'],
+      r.cond.n ? ['翌朝の体調', `二日酔いなし ${r.cond.ok}日<small>体調を記録した ${r.cond.n}日のうち</small>`] : null,
+      r.months[mi] > 0 ? ['いちばん飲んだ月', `${mi + 1}月<small>${fmtG(r.months[mi])}</small>`] : null,
+      r.top ? ['いちばん飲んだ日', `${mdOf(parseYmd(r.top.day))}<small>ビール ${fmtMl(beerMl(r.top.g))} ぶん</small>`] : null,
+      r.topKind ? ['よく飲んだお酒', esc(r.topKind)] : null,
+      r.topPlace ? ['よく行ったお店', `${esc(r.topPlace.name)}<small>${r.topPlace.days}日</small>`] : null,
+      r.places ? ['行ったお店', `${r.places}軒<small>うち はじめて ${r.newPlaces}軒</small>`] : null,
+    ].filter(Boolean);
+    return `<div class="card review year-review"><div class="rv-head"><b>${y}年のまとめ${r.done ? '' : '<small>ここまで</small>'}</b>`
+      + `<button type="button" class="link-btn" data-review-img="${y}-y">画像にする</button></div>`
+      + `<dl>${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl></div>`;
+  }
   // 画像にして保存・共有（写真に残したり、友達に送ったりする用）
   async function reviewImage(y, m) {
-    const r = monthSummary(y, m);
+    const r = m < 0 ? yearSummary(y) : monthSummary(y, m);
     const c = document.createElement('canvas');
     const W = 1080, H = 1350;
     c.width = W; c.height = H;
@@ -2935,7 +3001,7 @@
     x.fillStyle = '#fff8ea'; x.fillRect(0, 410, W, 28);
     x.fillStyle = '#2a1a08';
     x.font = font(800, 44); x.fillText('Pintfit', 80, 110);
-    x.font = font(700, 56); x.fillText(`${y}年${m + 1}月のふりかえり${r.done ? '' : '（途中）'}`, 80, 195);
+    x.font = font(700, 56); x.fillText(m < 0 ? `${y}年のまとめ${r.done ? '' : '（途中）'}` : `${y}年${m + 1}月のふりかえり${r.done ? '' : '（途中）'}`, 80, 195);
     x.font = font(800, 120); x.fillText(fmtG(r.g), 76, 388);
     x.font = font(700, 34); x.fillText('純アルコール', 84, 272);
     const rows = [
@@ -2954,7 +3020,7 @@
       yy += 102;
     });
     const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
-    const name = `pintfit-${y}-${String(m + 1).padStart(2, '0')}.png`;
+    const name = m < 0 ? `pintfit-${y}.png` : `pintfit-${y}-${String(m + 1).padStart(2, '0')}.png`;
     const file = new File([blob], name, { type: 'image/png' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try { await navigator.share({ files: [file] }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
@@ -2968,9 +3034,9 @@
   $('#statBody').addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-review-img]');
     if (!b) return;
-    const [y, m] = b.dataset.reviewImg.split('-').map(Number);
-    track('review_img');
-    reviewImage(y, m);
+    const [ys, ms] = b.dataset.reviewImg.split('-');
+    track('review_img', ms === 'y' ? 'year' : null);
+    reviewImage(Number(ys), ms === 'y' ? -1 : Number(ms));
   });
   // 月が変わったら、カレンダーの上で先月のふりかえりを知らせる（見たら、または × で消える）
   const reviewKey = () => `pintfit.reviewSeen.${S.user ? S.user.id : ''}`;
@@ -2982,16 +3048,40 @@
     let seen = '';
     try { seen = localStorage.getItem(reviewKey()) || ''; } catch (_) { /* なくてもよい */ }
     const r = seen === tag || t.getDate() > 15 ? null : monthSummary(py, pm);
-    if (!r || !r.list.length) { box.hidden = true; box.innerHTML = ''; return; }
-    box.hidden = false;
-    box.innerHTML = `<div class="card review-banner"><button type="button" class="rb-open" data-review-open="${tag}">`
-      + `<b>${pm + 1}月のふりかえり</b><small>純アルコール ${fmtG(r.g)}・休肝日 ${r.rest}日・WIN ${r.wins}回</small></button>`
-      + `<button type="button" class="rb-close" data-review-close="${tag}" aria-label="閉じる">×</button></div>`;
+    let html = '';
+    if (r && r.list.length) {
+      html += `<div class="card review-banner"><button type="button" class="rb-open" data-review-open="${tag}">`
+        + `<b>${pm + 1}月のふりかえり</b><small>純アルコール ${fmtG(r.g)}・休肝日 ${r.rest}日・WIN ${r.wins}回</small></button>`
+        + `<button type="button" class="rb-close" data-review-close="${tag}" aria-label="閉じる">×</button></div>`;
+    }
+    // 1月のうちは、去年のまとめも出す
+    let ySeen = '';
+    try { ySeen = localStorage.getItem(reviewKey() + ':y') || ''; } catch (_) { /* なくてもよい */ }
+    const yr = t.getMonth() === 0 && ySeen !== String(py) ? yearSummary(py) : null;
+    if (yr && yr.list.length) {
+      html += `<div class="card review-banner year"><button type="button" class="rb-open" data-review-open="${py}-y">`
+        + `<b>${py}年のまとめ</b><small>純アルコール ${fmtG(yr.g)}・休肝日 ${yr.rest}日・行ったお店 ${yr.places}軒</small></button>`
+        + `<button type="button" class="rb-close" data-review-close="${py}-y" aria-label="閉じる">×</button></div>`;
+    }
+    box.hidden = !html;
+    box.innerHTML = html;
   }
   $('#reviewBanner').addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-review-open], [data-review-close]');
     if (!b) return;
     const tag = b.dataset.reviewOpen || b.dataset.reviewClose;
+    if (/-y$/.test(tag)) {
+      const y = Number(tag.slice(0, -2));
+      try { localStorage.setItem(reviewKey() + ':y', String(y)); } catch (_) { /* なくてもよい */ }
+      if (b.dataset.reviewOpen) {
+        S.statMode = 'year'; S.statY = y;
+        $$('[data-stat]').forEach((x) => x.classList.toggle('on', x.dataset.stat === 'year'));
+        $('[data-tab="stats"]').click();
+        setTimeout(() => { const el = $('.review'); if (el) window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 76); }, 50);
+      }
+      renderReviewBanner();
+      return;
+    }
     try { localStorage.setItem(reviewKey(), tag); } catch (_) { /* なくてもよい */ }
     if (b.dataset.reviewOpen) {
       const [y, m] = tag.split('-').map(Number);
@@ -3032,7 +3122,7 @@
       return;
     }
 
-    const rv = year ? '' : reviewHtml(S.statY, S.statM);
+    const rv = year ? yearReviewHtml(S.statY) : reviewHtml(S.statY, S.statM);
     let html = rv;
     html += `<div class="stats-grid${rv ? ' joined' : ''}">`
       + `<div class="card stat"><span>総量</span><b>${fmtMl(ml)}</b><small>${cups}杯</small></div>`
@@ -3740,6 +3830,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2027-01-01-6', title: '休肝日の曜日・ペースの一言・1年のまとめ', body: ['休肝日にする曜日を選べるようになりました（健康タブのいちばん下の「性別・体重・休肝日の目標を変える」から）', '選んだ曜日は、今週の丸に「予定」と出ます（夕方5時ごろに通知で知らせることもできます）', '曜日ごとの「休肝日にしやすい曜日」から、そのまま休肝日の曜日にできます', '飲んでいるペースが速めのときは、記録したときに一言出ます（1日1回まで）', '集計タブの「年」に、1年のまとめが出ます（1月のうちは、カレンダーの上からも開けます）'] },
     { id: '2027-01-01-5', title: '曜日ごと・飲むペース', body: ['健康タブに「曜日ごと」を足しました（直近12週で、飲むことが多い曜日と休肝日にしやすい曜日がわかります）', 'カレンダーでその日を開くと、何時間で飲んだかと1時間あたりの量が出ます（記録が2回以上ある日）', '体調と量の関係に「飲むペース」を足しました（ゆっくり飲んだ日と速めの日で、二日酔いをくらべられます）'] },
     { id: '2027-01-01-4', title: '休肝日の続き具合・お酒ごとの目安', body: ['健康タブの今週に、休肝日が何日続いているかと、休肝日の目標を何週続けられたかが出ます', '月のふりかえりに、二日酔いなしの日の数が出ます（先月とくらべられます）', '体調の記録がたまると、体調と量の関係に「お酒ごとのあなたの目安」が、いつもの1杯で何杯までかで出ます'] },
     { id: '2027-01-01-3', title: '翌朝の体調をすぐ入れられるように', body: ['飲んだ次の日は、カレンダーの上でも翌朝の二日酔いをワンタップで入れられます', 'Android は、翌朝の通知の「なし」を押すだけで記録できます', '体調の記録が5日分たまると、健康タブの今週に「あなたの1日の目安」が出ます', 'その日の量があなたの目安を超えたときは、その日の画面でお知らせします'] },
@@ -4136,7 +4227,7 @@
   });
   // ---------- 分析 ----------
   const FEATURE_NAMES = {
-    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', shop_merge: 'お店をまとめる', wish: '行きたいお店', win_comment: '勝利のひとこと', split: '割り勘', cond: '翌朝の体調', voice: '話して入力', voice_err: '話して入力（聞き取れず）', voice_reconnect: '話して入力（つなぎ直し）', voice_sr: '話して入力（聞き取りの記録）',
+    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', shop_merge: 'お店をまとめる', wish: '行きたいお店', win_comment: '勝利のひとこと', split: '割り勘', cond: '翌朝の体調', plan_wday: '休肝日の曜日を決める', pace_tip: 'ペースの一言', voice: '話して入力', voice_err: '話して入力（聞き取れず）', voice_reconnect: '話して入力（つなぎ直し）', voice_sr: '話して入力（聞き取りの記録）',
     body: '体の記録', review_img: 'ふりかえりの画像', csv_export: 'CSV 書き出し', csv_import: 'CSV 取り込み', news: 'お知らせを見る',
     settings: '設定を開く', fav_kinds: 'よく飲むお酒', theme: '見た目を変える',
   };

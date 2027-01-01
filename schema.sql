@@ -344,6 +344,15 @@ alter table public.profiles add column if not exists goal_week_g smallint check 
 
 alter table public.profiles add column if not exists goal_free_days smallint check (goal_free_days between 0 and 7);
 
+-- 休肝日にする曜日（0:日〜6:土）と、その曜日の夕方に知らせるか
+alter table public.profiles add column if not exists free_wdays smallint[] not null default '{}';
+
+alter table public.profiles drop constraint if exists profiles_free_wdays_check;
+
+alter table public.profiles add constraint profiles_free_wdays_check check (free_wdays <@ array[0,1,2,3,4,5,6]::smallint[]);
+
+alter table public.profiles add column if not exists free_notify boolean not null default false;
+
 -- 飲んだ翌日の体調（二日酔い 0:なし 1:軽い 2:つらい 3:ひどい）
 create table if not exists public.day_conditions (
   user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
@@ -1600,6 +1609,7 @@ revoke all on function public.push_set_cron(text, text) from public, anon, authe
 grant execute on function public.push_set_cron(text, text) to service_role;
 
 -- 今、届ける時間になった通知（選んだ時刻から3時間のうちに一度だけ。日本時間、1日は朝5時で区切る）
+-- 休肝日の予定の曜日は、夕方5時〜8時のうちに一度だけ（その日まだ記録がないとき）
 create or replace function public.push_due(p_now timestamptz default now())
 returns table (endpoint text, p256dh text, auth text, title text, body text, url text, tag text)
 language plpgsql security definer set search_path = ''
@@ -1657,6 +1667,13 @@ begin
       from prefs p
      where p.month_on and extract(day from v_dday) = 1 and v_min >= p.m_off and v_min < p.m_off + 180
        and exists (select 1 from day_g g where g.user_id = p.user_id and g.day >= date_trunc('month', v_dday - 1)::date and g.day < v_dday)
+    union all
+    select p.user_id, 'plan', v_dday::text,
+           '今日は休肝日の予定です', '飲まずに過ごせたら、そのまま休肝日になります', './'
+      from prefs p join public.profiles pr on pr.user_id = p.user_id
+     where pr.free_notify and extract(dow from v_dday)::smallint = any (pr.free_wdays)
+       and v_min >= 720 and v_min < 900
+       and not exists (select 1 from day_g g where g.user_id = p.user_id and g.day = v_dday)
     union all
     select p.user_id, 'water', v_dday::text || ':' || floor(extract(epoch from (p_now - x.first_at)) / 60 / p.water_min)::integer::text,
            '水を一杯どうぞ', ('今日はここまで純アルコール ' || round(x.g)::text || 'g')::text, './'
