@@ -2,7 +2,7 @@
   'use strict';
 
   // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
-  const APP_V = '92';
+  const APP_V = '93';
   const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
   if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
 
@@ -2393,9 +2393,9 @@
     const first = ymd(startDay());
     const left = goal - w.g;
     html += `<h2 class="sec-title">今週　${mdk(ws)}〜${mdk(addDays(ws, 6))}</h2><div class="card health-card">`
-      + `<div class="h-row"><span>純アルコール</span><b>${fmtG(w.g)}</b><small>上限 ${goal}g</small></div>`
+      + `<div class="h-row"><span>純アルコール</span><b>${fmtG(w.g)}</b><small>適量の目安 ${goal}g</small></div>`
       + `<div class="meter-bar"><i class="${w.g > goal ? 'over' : ''}" style="width:${goal ? Math.min(100, (w.g / goal) * 100) : 100}%"></i></div>`
-      + `<p class="h-note">${left >= 0 ? `残り ${fmtG(left)}・中ジョッキ ${Math.floor(left / 14)}杯` : `${fmtG(-left)} オーバー`}</p>`
+      + `<p class="h-note">${left >= 0 ? `目安まで ${fmtG(left)}${left >= 14 ? `（中ジョッキ ${Math.floor(left / 14)}杯ほど）` : ''}` : `目安より ${fmtG(-left)} 多め`}</p>`
       + `<div class="h-row"><span>休肝日</span><b>${w.freeDays}日</b><small>目標 ${fg}日${w.freeDays >= fg ? '・達成' : ''}</small></div>`
       + '<div class="week-dots">' + Array.from({ length: 7 }, (_, i) => {
         const k = addDays(ws, i);
@@ -2411,9 +2411,9 @@
     const rg = riskG();
     const lv = avg >= rg ? 'high' : avg >= GUIDE_G ? 'mid' : 'low';
     const lvText = {
-      high: 'リスクが高まる量です',
-      mid: '1日20gを超えています',
-      low: '1日20g以内です',
+      high: '体への負担が大きい量です',
+      mid: '適量（1日20g）より多めです',
+      low: '適量（1日20g）の範囲です',
     }[lv];
     html += '<h2 class="sec-title">この4週間</h2><div class="card health-card">'
       + `<p class="risk ${lv}">${lvText}</p>`
@@ -2787,7 +2787,7 @@
       ['目安（週140g）', r.week <= WEEK_GUIDE_G ? 'おさまっている' : `${Math.round(r.week - WEEK_GUIDE_G)}g こえている`],
       r.top ? ['いちばん飲んだ日', `${mdOf(parseYmd(r.top.day))}<small>ビール ${fmtMl(beerMl(r.top.g))} ぶん</small>`] : null,
       ['休肝日の連続', r.best ? `いちばん長くて ${r.best}日` : 'なし'],
-      r.binge ? ['飲みすぎた日（60g以上）', `${r.binge}日`] : null,
+      r.binge ? ['たくさん飲んだ日（60g以上）', `${r.binge}日`] : null,
       r.topKind ? ['よく飲んだお酒', esc(r.topKind)] : null,
       r.topPlace ? ['よく行ったお店', `${esc(r.topPlace.name)}<small>${r.topPlace.days}日</small>`] : null,
       r.newPlaces ? ['はじめてのお店', `${r.newPlaces}軒`] : null,
@@ -2935,7 +2935,7 @@
         weeks.push({ label: `${mdk(k)}〜`, v: rangeStats(allMap, k, addDays(k, 6)).g });
       }
       html += `<h2 class="sec-title">週ごとの純アルコール</h2><div class="bars card">${barRows(weeks, fmtG)}`
-        + `<p class="h-note small">上限 週${WEEK_GUIDE_G}g</p></div>`;
+        + `<p class="h-note small">適量の目安 週${WEEK_GUIDE_G}g</p></div>`;
     }
 
     const kinds = new Map();
@@ -3135,6 +3135,7 @@
     fillMerge(s ? s.name : name || '');
     paintStars();
     renderHistory(s);
+    renderVisits(s ? s.name : name || '');
     showSheet('#shopSheet');
   }
   // まだ評価していない場所（名前のまちがいなど）を、このお店の記録としてまとめられるようにする
@@ -3157,6 +3158,42 @@
     S.drinks.forEach((r) => { if (ids.includes(r.id)) r.place = to; });
     return new Set(rows.map((r) => r._day)).size;
   }
+
+  // このお店に来た日（新しい順）、押すとその日の記録を開く
+  function renderVisits(name) {
+    const box = $('#shopVisits');
+    const key = keyOf(name);
+    const days = new Map();
+    if (key) {
+      S.drinks.forEach((r) => {
+        if (keyOf(r.place) !== key) return;
+        let v = days.get(r._day);
+        if (!v) { v = { d: r._d, cups: 0, kinds: [] }; days.set(r._day, v); }
+        v.cups += r.cups;
+        if (!v.kinds.includes(r.kind)) v.kinds.push(r.kind);
+      });
+    }
+    const list = Array.from(days.entries()).sort((a, b) => (a[0] < b[0] ? 1 : -1));
+    box.hidden = !list.length;
+    box.innerHTML = `<h4>来店した日（${list.length}回）</h4>`
+      + list.map(([k, v]) => {
+        const d = parseYmd(k);
+        return `<button type="button" class="visit-row" data-visit="${k}"><b>${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）</b>`
+          + `<small>${esc(v.kinds.join('・'))} ${v.cups}杯</small></button>`;
+      }).join('');
+  }
+  $('#shopVisits').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-visit]');
+    if (!b) return;
+    const d = parseYmd(b.dataset.visit);
+    closeSheets();
+    S.sel = b.dataset.visit;
+    S.calY = d.getFullYear(); S.calM = d.getMonth();
+    const tb = document.querySelector('.tab-btn[data-tab="cal"]');
+    if (tb) tb.click(); else renderAll();
+    const dp = $('#dayPanel');
+    if (dp) setTimeout(() => dp.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50);
+  });
 
   function renderHistory(shop) {
     const box = $('#shopHistory');
@@ -3341,8 +3378,22 @@
     $('#wName').value = w ? w.name : '';
     $('#wArea').value = w ? w.area || '' : '';
     $('#wMemo').value = w ? w.memo || '' : '';
+    paintWishLinks();
     showSheet('#wishSheet');
   }
+  // 地図で探すボタンと、メモに書いたリンク
+  function paintWishLinks() {
+    const name = $('#wName').value.trim();
+    const q = [name, $('#wArea').value.trim()].filter(Boolean).join(' ');
+    const urls = ($('#wMemo').value.match(/https?:\/\/[^\s、。（）()「」]+/g) || []).slice(0, 5);
+    const map = q ? `<a href="https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(q)}" target="_blank" rel="noopener">地図で探す</a>` : '';
+    $('#wLinks').innerHTML = map + urls.map((u) => {
+      let label = u;
+      try { label = new URL(u).hostname.replace(/^www\./, ''); } catch (_) { /* そのまま */ }
+      return `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(label)} を開く</a>`;
+    }).join('');
+  }
+  ['#wName', '#wArea', '#wMemo'].forEach((id) => $(id).addEventListener('input', paintWishLinks));
   async function addCommWish(btn) {
     const w = (S.cWishes || [])[Number(btn.dataset.cwAdd)];
     if (!w || S.wishes.some((x) => keyOf(x.name) === keyOf(w.name))) return;
@@ -3564,6 +3615,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2027-01-01-2', title: 'お店に来た日・地図で探す', body: ['お店の評価の画面のいちばん下に、来店した日が並びます', '日付を押すと、その日の記録が開きます', '行きたいお店の画面の「地図で探す」で、店名とエリアから地図を開けます', 'メモに書いたリンクも、そこから開けます'] },
     { id: '2027-01-01', title: 'お店の名前の直し方・行きたいお店のメモ', body: ['お店の評価の画面で「ちがう名前で入れた来店」を選ぶと、その名前で入れた記録をこのお店の名前に直せます', '店名を、もう登録してあるお店の名前に変えると、来店の記録をそちらにまとめられます', '行きたいお店のメモは、何行でも書けるようになりました（1000文字まで）'] },
     { id: '2026-12-29-10', title: '話して入力', body: ['記録の画面の上にある「話して入力」で、飲んだものを話すと入ります', 'マイクを押して話し、話し終わったらもう一度押すと入ります（黙ると自動で止まります）', '何回でも続けて話せて、2回目からは前の続きに足されます', '「生中2杯とハイボール1杯、しみずで」「日本酒2合、8時から」のように話します', '「そのあと○○で」と話すと、はしご酒として2軒目に入ります', '入るだけで保存はされないので、内容を見て「記録する」を押してください'] },
     { id: '2026-12-29-9', title: '割り勘', body: ['お店ごとに金額・払った人・いた人を入れると、だれがだれにいくら渡すかが出ます', 'その日の画面のいちばん下の「割り勘を計算する」か、設定の「割り勘」から開けます', '途中の店だけ来た人や先に帰った人は、そのお店の「いた人」から外します', '結果はコピーして LINE などに貼れます'] },
