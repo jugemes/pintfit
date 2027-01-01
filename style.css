@@ -1189,3 +1189,14 @@ input[type="date"]::-webkit-date-and-time-value { text-align: left; }
 /* 休肝日の続き具合・お酒ごとの目安 */
 .h-row.streak b { color: var(--green, #5b8a3a); }
 .cr-mine .h-row b { color: var(--amber-deep); }
+
+/* 曜日ごと */
+.wd-bars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; align-items: end; height: 104px; margin: 4px 0 10px; text-align: center; font-size: 12px; font-weight: 700; }
+.wd-bars span { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 2px; }
+.wd-bars i { display: block; width: 60%; min-height: 3px; max-height: 70px; border-radius: 4px 4px 0 0; background: var(--amber); }
+.wd-bars b { font-size: 11px; color: var(--ink-soft, #7a6a58); font-weight: 700; }
+.wd-bars .least i { background: #b9cf9a; }
+.wd-bars .least { color: var(--green); }
+.wd-bars .most { color: var(--amber-deep); }
+/* 飲むペース */
+.pace-note { margin: 6px 0 0; font-size: 13px; color: var(--ink-soft, #7a6a58); }

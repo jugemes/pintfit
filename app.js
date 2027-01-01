@@ -2,7 +2,7 @@
   'use strict';
 
   // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
-  const APP_V = '95';
+  const APP_V = '96';
   const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
   if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
 
@@ -1800,6 +1800,8 @@
         + (dayPlaces.size ? `<span><b>${dayPlaces.size}</b>軒</span>` : '') + '</div>';
       html += `<div class="meter"><div class="meter-bar"><i class="${pct > 100 ? 'over' : ''}" style="width:${Math.min(100, pct)}%"></i></div>`
         + `<p>1日の目安 ${GUIDE_G}g の ${pct}%</p></div>`;
+      const pc = paceOf(v);
+      if (pc) html += `<p class="pace-note">${fmtHours(pc.h)}で ${fmtG(v.g)}・1時間あたり <b>${fmtG(pc.perH)}</b>${pc.perH >= PACE_FAST_G ? '（速め）' : ''}</p>`;
       const myEdge = condEdge(condLogsOf(map));
       if (myEdge && v.g > myEdge) html += `<p class="my-edge-note">翌朝の体調の記録では、${myEdge}g を超えると二日酔いになりやすい量です</p>`;
       const won = reachedLine(v.g);
@@ -2327,6 +2329,45 @@
     box.hidden = !ask;
     box.innerHTML = ask ? `<div class="card ask-card cal-ask"><p class="ask-q">二日酔い<small>${mdk(ask)}（${wdk(ask)}）の翌朝</small></p>${condChips(ask)}</div>` : '';
   }
+  // 飲むペース：最初の記録から最後の記録まで（最後の1杯は30分として足す）。記録が1回だけの日は出さない
+  const PACE_FAST_G = 15; // 1時間に中ジョッキ1杯ほど
+  function paceOf(v) {
+    if (!v || !(v.g > 0)) return null;
+    const ts = v.items.filter((r) => alc(r) > 0).map((r) => r._d.getTime());
+    if (ts.length < 2) return null;
+    const span = (Math.max(...ts) - Math.min(...ts)) / 3600e3;
+    if (span < 0.25) return null;
+    const h = span + 0.5;
+    return { h, perH: v.g / h };
+  }
+  const fmtHours = (h) => { const t = Math.round(h * 6) * 10, hh = Math.floor(t / 60), mm = t % 60; return hh ? `${hh}時間${mm ? mm + '分' : ''}` : `${mm}分`; };
+  // 曜日ごとの飲んだ日の割合（直近12週）
+  function weekdayHtml(map) {
+    const today = todayKey();
+    const first = ymd(startDay());
+    const from = addDays(today, -83);
+    const c = Array.from({ length: 7 }, () => ({ n: 0, d: 0, g: 0 }));
+    for (let k = from < first ? first : from; k <= today; k = addDays(k, 1)) {
+      if (k === today && !countToday()) continue;
+      const w = (parseYmd(k).getDay() + 6) % 7; // 月曜 = 0
+      const v = map.get(k);
+      c[w].n++;
+      if (v && v.g > 0) { c[w].d++; c[w].g += v.g; }
+    }
+    if (c.some((x) => x.n < 2)) return '';
+    const rate = c.map((x) => x.d / x.n);
+    const order = [0, 1, 2, 3, 4, 5, 6];
+    const most = order.slice().sort((a, b) => rate[b] - rate[a])[0];
+    const least = order.slice().sort((a, b) => rate[a] - rate[b] || c[a].g - c[b].g)[0];
+    const names = ['月', '火', '水', '木', '金', '土', '日'];
+    let html = '<h2 class="sec-title">曜日ごと</h2><div class="card health-card">'
+      + '<div class="wd-bars">' + c.map((x, i) => `<span class="${i === least ? 'least' : i === most ? 'most' : ''}"><i style="height:${Math.round(rate[i] * 70)}px"></i><b>${Math.round(rate[i] * 100)}%</b>${names[i]}</span>`).join('') + '</div>';
+    if (rate[most] > rate[least]) {
+      html += `<div class="h-row"><span>飲むことが多い</span><b>${names[most]}曜</b><small>${c[most].n}回のうち ${c[most].d}回</small></div>`
+        + `<div class="h-row"><span>休肝日にしやすい</span><b>${names[least]}曜</b><small>${c[least].n}回のうち ${c[least].n - c[least].d}回が休肝日</small></div>`;
+    }
+    return html + '<p class="h-note small">直近12週で、飲んだ日の割合です（休肝日を決めるときの参考に）</p></div>';
+  }
   // 休肝日が何日続いているか、休肝日の目標を何週続けられたか
   function freeStreakHtml(map, ws, w, fg, first) {
     const today = todayKey();
@@ -2419,6 +2460,10 @@
     if (mine.length) {
       html += '<h4 class="cr-h">お酒ごとのあなたの目安</h4><div class="cr-mine">' + mine.map((r) => `<div class="h-row"><span>${esc(r.label)}</span><b>${r.cups ? `${r.cups}杯まで` : `${r.e}g まで`}</b><small>${r.e}g・いつもの1杯${r.ml ? `（${r.ml}ml）` : ''}で数えています</small></div>`).join('') + '</div>';
     }
+    // 飲むペース
+    const paced = logs.map((x) => ({ x, pc: paceOf(x.v) })).filter((o) => o.pc);
+    const slow = paced.filter((o) => o.pc.perH < PACE_FAST_G).map((o) => o.x), fast = paced.filter((o) => o.pc.perH >= PACE_FAST_G).map((o) => o.x);
+    if (slow.length >= 2 && fast.length >= 2) html += '<h4 class="cr-h">飲むペース</h4>' + rowsHtml([{ label: `ゆっくり（1時間 ${PACE_FAST_G}g まで）`, list: slow }, { label: `速め（1時間 ${PACE_FAST_G}g より多い）`, list: fast }]);
     // 遅くまで飲んだ日（最後の1杯が0時を過ぎたか）
     const late = logs.filter((x) => x.v.items.some((r) => r._d.getHours() < DAY_START_H));
     const early = logs.filter((x) => !late.includes(x));
@@ -2500,6 +2545,8 @@
       + (r4.days < 7 ? '<p class="h-note">記録が少ないため参考値です</p>' : '')
       + (p.sex ? '' : '<p class="h-note">性別を<button type="button" class="link-btn inline-link" data-health-edit>入れる</button>と、目安が性別に合います</p>')
       + '<p class="src">基準：厚生労働省 飲酒ガイドライン（1日 男性40g・女性20g）</p></div>';
+
+    html += weekdayHtml(map);
 
     // 体調と量の関係
     html += '<h2 class="sec-title">体調と量の関係</h2>' + condRelHtml(condLogsOf(map));
@@ -3693,6 +3740,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2027-01-01-5', title: '曜日ごと・飲むペース', body: ['健康タブに「曜日ごと」を足しました（直近12週で、飲むことが多い曜日と休肝日にしやすい曜日がわかります）', 'カレンダーでその日を開くと、何時間で飲んだかと1時間あたりの量が出ます（記録が2回以上ある日）', '体調と量の関係に「飲むペース」を足しました（ゆっくり飲んだ日と速めの日で、二日酔いをくらべられます）'] },
     { id: '2027-01-01-4', title: '休肝日の続き具合・お酒ごとの目安', body: ['健康タブの今週に、休肝日が何日続いているかと、休肝日の目標を何週続けられたかが出ます', '月のふりかえりに、二日酔いなしの日の数が出ます（先月とくらべられます）', '体調の記録がたまると、体調と量の関係に「お酒ごとのあなたの目安」が、いつもの1杯で何杯までかで出ます'] },
     { id: '2027-01-01-3', title: '翌朝の体調をすぐ入れられるように', body: ['飲んだ次の日は、カレンダーの上でも翌朝の二日酔いをワンタップで入れられます', 'Android は、翌朝の通知の「なし」を押すだけで記録できます', '体調の記録が5日分たまると、健康タブの今週に「あなたの1日の目安」が出ます', 'その日の量があなたの目安を超えたときは、その日の画面でお知らせします'] },
     { id: '2027-01-01-2', title: 'お店に来た日・地図で探す', body: ['お店の評価の画面のいちばん下に、来店した日が並びます', '日付を押すと、その日の記録が開きます', '行きたいお店の画面の「地図で探す」で、店名とエリアから地図を開けます', 'メモに書いたリンクも、そこから開けます'] },
