@@ -1177,3 +1177,11 @@ input[type="date"]::-webkit-date-and-time-value { text-align: left; }
 /* 行きたいお店：地図とメモのリンク */
 .wish-links { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 14px; }
 .wish-links a { display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--amber-deep); font-size: 14px; font-weight: 700; text-decoration: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* カレンダーの上の「翌朝の二日酔い」 */
+#askBanner { margin: 0 0 12px; }
+.cal-ask { padding: 12px 14px; }
+.cal-ask .ask-q { margin: 0 0 8px; }
+/* その人の目安 */
+.h-row.my-edge b { color: var(--amber-deep); }
+.my-edge-note { margin: 6px 0 0; font-size: 13px; color: var(--amber-deep); font-weight: 700; }

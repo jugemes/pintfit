@@ -36,19 +36,25 @@ function put(req, res) {
 self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data ? e.data.text() : '' }; }
+  const url = d.url || './';
+  // 翌朝の体調の通知には「なし」ボタン（押すとそのまま記録、ボタンが出ない端末は押すと入力が開く）
+  const cond = /[?&]open=cond\b/.test(url);
   e.waitUntil(self.registration.showNotification(d.title || 'Pintfit', {
     body: d.body || '',
     tag: d.tag || undefined,
     icon: 'icons/icon-192.png',
     badge: 'icons/icon-192.png',
-    data: { url: d.url || './' },
+    data: { url },
+    ...(cond ? { actions: [{ action: 'lv0', title: 'なし' }, { action: 'pick', title: 'あった' }] } : {}),
   }));
 });
 
 // 通知を押したら、開いている Pintfit を前に出す（なければ開く）
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const url = new URL((e.notification.data && e.notification.data.url) || './', self.registration.scope).href;
+  let link = (e.notification.data && e.notification.data.url) || './';
+  if (e.action === 'lv0' && /[?&]open=cond\b/.test(link)) link += '&lv=0';
+  const url = new URL(link, self.registration.scope).href;
   e.waitUntil((async () => {
     const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const c of list) {

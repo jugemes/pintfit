@@ -2,7 +2,7 @@
   'use strict';
 
   // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
-  const APP_V = '93';
+  const APP_V = '94';
   const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
   if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
 
@@ -606,7 +606,7 @@
   const COMM_OPEN = ['win', 'news'];
   const parseOpen = (u) => {
     const q = new URL(u, location.href).searchParams;
-    return q.get('open') ? { kind: q.get('open'), day: q.get('day') || '', m: q.get('m') || '' } : null;
+    return q.get('open') ? { kind: q.get('open'), day: q.get('day') || '', m: q.get('m') || '', lv: q.get('lv') || '' } : null;
   };
   let pendingOpen = parseOpen(location.href);
   if (pendingOpen) { try { history.replaceState(null, '', location.pathname); } catch (_) { /* なくてもよい */ } }
@@ -624,7 +624,11 @@
     const o = pendingOpen;
     pendingOpen = null;
     closeSheets();
-    if (o.kind === 'cond') {
+    if (o.kind === 'cond' && /^\d{4}-\d{2}-\d{2}$/.test(o.day) && /^[0-3]$/.test(o.lv)) {
+      // 通知の「なし」ボタンから：そのまま記録する
+      $('[data-tab="cal"]').click();
+      saveCond(o.day, Number(o.lv));
+    } else if (o.kind === 'cond') {
       $('[data-tab="health"]').click();
       setTimeout(() => { const el = $('#tab-health .cond-chips'); if (el) el.scrollIntoView({ block: 'center' }); }, 80);
     } else if (o.kind === 'voice') {
@@ -1731,6 +1735,7 @@
 
   function renderCal() {
     renderReviewBanner();
+    renderAskBanner();
     const y = S.calY, m = S.calM;
     $('#calTitle').textContent = `${y}年${m + 1}月`;
     const map = byDayMap(S.drinks);
@@ -1795,6 +1800,8 @@
         + (dayPlaces.size ? `<span><b>${dayPlaces.size}</b>軒</span>` : '') + '</div>';
       html += `<div class="meter"><div class="meter-bar"><i class="${pct > 100 ? 'over' : ''}" style="width:${Math.min(100, pct)}%"></i></div>`
         + `<p>1日の目安 ${GUIDE_G}g の ${pct}%</p></div>`;
+      const myEdge = condEdge(condLogsOf(map));
+      if (myEdge && v.g > myEdge) html += `<p class="my-edge-note">翌朝の体調の記録では、${myEdge}g を超えると二日酔いになりやすい量です</p>`;
       const won = reachedLine(v.g);
       const lp = Math.min(100, (v.g / LINE_G) * 100);
       html += `<div class="line-box${won ? ' won' : ''}">${won ? '<span class="line-mark">WIN</span>' : ''}`
@@ -2285,11 +2292,13 @@
     const cur = S.conditions.get(day);
     return '<div class="chips segbar cond-chips">' + HANG.map((l, i) => `<button type="button" class="chip${cur === i ? ' on' : ''}" data-cond="${day}" data-lv="${i}">${l}</button>`).join('') + '</div>';
   }
-  document.addEventListener('click', async (ev) => {
+  document.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-cond]');
     if (!b || !S.user) return;
-    const day = b.dataset.cond;
-    const lv = Number(b.dataset.lv);
+    saveCond(b.dataset.cond, Number(b.dataset.lv));
+  });
+  async function saveCond(day, lv) {
+    if (!S.user) return;
     const had = S.conditions.has(day);
     const prev = S.conditions.get(day);
     S.conditions.set(day, lv);
@@ -2302,8 +2311,37 @@
       toast(msg(error));
       return;
     }
-    toast(`二日酔い：${HANG[lv]}`);
-  });
+    track('cond', String(lv));
+    const d = parseYmd(day);
+    toast(`${d.getMonth() + 1}/${d.getDate()}の翌朝の二日酔い：${HANG[lv]}`);
+  }
+  // 飲んだ次の日の体調をまだ入れていない日（3日以内でいちばん新しい日）
+  function askCondDay(map) {
+    const today = todayKey();
+    return Array.from(map.keys()).filter((k) => k < today && k >= addDays(today, -3) && map.get(k).g > 0 && !S.conditions.has(k)).sort().pop();
+  }
+  function renderAskBanner() {
+    const box = $('#askBanner');
+    if (!box) return;
+    const ask = S.loaded !== false ? askCondDay(byDayMap(S.drinks)) : null;
+    box.hidden = !ask;
+    box.innerHTML = ask ? `<div class="card ask-card cal-ask"><p class="ask-q">二日酔い<small>${mdk(ask)}（${wdk(ask)}）の翌朝</small></p>${condChips(ask)}</div>` : '';
+  }
+  // 翌朝の体調の記録から、その人が二日酔いになりやすくなる量（はっきりしないときは null）
+  function condLogsOf(map) {
+    return Array.from(S.conditions, ([k, hv]) => ({ k, hv, v: map.get(k) })).filter((x) => x.v && x.v.g > 0);
+  }
+  function condBins(logs) {
+    return COND_BINS.map(([lo, hi, label]) => ({ lo, label, list: logs.filter((x) => x.v.g >= lo && x.v.g < hi) })).filter((b) => b.list.length);
+  }
+  function condEdge(logs) {
+    if (logs.length < COND_MIN) return null;
+    const rate = (a) => a.filter((x) => x.hv >= 1).length / a.length;
+    const bins = condBins(logs);
+    // ここから上で二日酔いが多くなる量（2日以上あって、半分以上が二日酔いになったいちばん少ない量の区切り）
+    const e = bins.find((b) => b.lo > 0 && b.list.length >= 2 && rate(b.list) >= 0.5 && bins.filter((x) => x.lo >= b.lo).every((x) => x.list.length < 2 || rate(x.list) >= 0.5));
+    return e ? e.lo : null;
+  }
 
   // 量・お酒・時間ごとに、二日酔いになった日の割合を出す
   const COND_MIN = 5;
@@ -2325,12 +2363,11 @@
         + `<small>${r.list.length}日のうち ${hit}日${hard ? `（つらい以上 ${hard}日）` : ''}</small></div>`;
     }).join('');
     // 量ごと
-    const bins = COND_BINS.map(([lo, hi, label]) => ({ lo, label, list: logs.filter((x) => x.v.g >= lo && x.v.g < hi) })).filter((b) => b.list.length);
-    // ここから上で二日酔いが多くなる量（2日以上あって、半分以上が二日酔いになったいちばん少ない量の区切り）
-    const edge = bins.find((b) => b.lo > 0 && b.list.length >= 2 && rate(b.list) >= 0.5 && bins.filter((x) => x.lo >= b.lo).every((x) => x.list.length < 2 || rate(x.list) >= 0.5));
+    const bins = condBins(logs);
+    const edge = condEdge(logs);
     let html = '<div class="card health-card cond-rel">';
     html += (edge
-      ? `<p class="cr-lead"><b>${edge.lo}g</b> を超えると、二日酔いになりやすい<small>中ジョッキ ${Math.round(edge.lo / 14 * 10) / 10}杯ほど</small></p>`
+      ? `<p class="cr-lead"><b>${edge}g</b> を超えると、二日酔いになりやすい<small>中ジョッキ ${Math.round(edge / 14 * 10) / 10}杯ほど・${edge}g までなら翌朝も元気なことが多いです</small></p>`
       : `<p class="cr-lead">量による違いは、まだはっきりしません</p>`) + sum;
     html += '<p class="cr-key"><span><i></i>軽い</span><span><i class="cr-hard"></i>つらい・ひどい</span></p>';
     html += '<h4 class="cr-h">量ごとの二日酔い</h4>' + rowsHtml(bins);
@@ -2360,7 +2397,8 @@
 
     // 飲んだ次の日の体調をたずねる（3日以内で、まだ入れていない日）
     const drankDays = Array.from(map.keys()).filter((k) => k <= today && map.get(k).g > 0).sort();
-    const ask = drankDays.filter((k) => k < today && k >= addDays(today, -3) && !S.conditions.has(k)).pop();
+    const ask = askCondDay(map);
+    const myEdge = condEdge(condLogsOf(map));
     if (ask) {
       html += `<div class="card health-card ask-card"><p class="ask-q">二日酔い<small>${mdk(ask)}（${wdk(ask)}）の翌朝</small></p>${condChips(ask)}</div>`;
     }
@@ -2396,6 +2434,7 @@
       + `<div class="h-row"><span>純アルコール</span><b>${fmtG(w.g)}</b><small>適量の目安 ${goal}g</small></div>`
       + `<div class="meter-bar"><i class="${w.g > goal ? 'over' : ''}" style="width:${goal ? Math.min(100, (w.g / goal) * 100) : 100}%"></i></div>`
       + `<p class="h-note">${left >= 0 ? `目安まで ${fmtG(left)}${left >= 14 ? `（中ジョッキ ${Math.floor(left / 14)}杯ほど）` : ''}` : `目安より ${fmtG(-left)} 多め`}</p>`
+      + (myEdge ? `<div class="h-row my-edge"><span>あなたの1日の目安</span><b>${myEdge}g まで</b><small>翌朝の体調の記録から（中ジョッキ ${Math.round(myEdge / 14 * 10) / 10}杯ほど）</small></div>` : '')
       + `<div class="h-row"><span>休肝日</span><b>${w.freeDays}日</b><small>目標 ${fg}日${w.freeDays >= fg ? '・達成' : ''}</small></div>`
       + '<div class="week-dots">' + Array.from({ length: 7 }, (_, i) => {
         const k = addDays(ws, i);
@@ -2425,8 +2464,7 @@
       + '<p class="src">基準：厚生労働省 飲酒ガイドライン（1日 男性40g・女性20g）</p></div>';
 
     // 体調と量の関係
-    const logs = Array.from(S.conditions, ([k, hv]) => ({ k, hv, v: map.get(k) })).filter((x) => x.v && x.v.g > 0);
-    html += '<h2 class="sec-title">体調と量の関係</h2>' + condRelHtml(logs);
+    html += '<h2 class="sec-title">体調と量の関係</h2>' + condRelHtml(condLogsOf(map));
 
     html += bodySectionHtml(map);
     html += '<p class="h-foot"><button type="button" class="link-btn" data-health-edit>性別・体重・休肝日の目標を変える</button></p>';
@@ -3615,6 +3653,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2027-01-01-3', title: '翌朝の体調をすぐ入れられるように', body: ['飲んだ次の日は、カレンダーの上でも翌朝の二日酔いをワンタップで入れられます', 'Android は、翌朝の通知の「なし」を押すだけで記録できます', '体調の記録が5日分たまると、健康タブの今週に「あなたの1日の目安」が出ます', 'その日の量があなたの目安を超えたときは、その日の画面でお知らせします'] },
     { id: '2027-01-01-2', title: 'お店に来た日・地図で探す', body: ['お店の評価の画面のいちばん下に、来店した日が並びます', '日付を押すと、その日の記録が開きます', '行きたいお店の画面の「地図で探す」で、店名とエリアから地図を開けます', 'メモに書いたリンクも、そこから開けます'] },
     { id: '2027-01-01', title: 'お店の名前の直し方・行きたいお店のメモ', body: ['お店の評価の画面で「ちがう名前で入れた来店」を選ぶと、その名前で入れた記録をこのお店の名前に直せます', '店名を、もう登録してあるお店の名前に変えると、来店の記録をそちらにまとめられます', '行きたいお店のメモは、何行でも書けるようになりました（1000文字まで）'] },
     { id: '2026-12-29-10', title: '話して入力', body: ['記録の画面の上にある「話して入力」で、飲んだものを話すと入ります', 'マイクを押して話し、話し終わったらもう一度押すと入ります（黙ると自動で止まります）', '何回でも続けて話せて、2回目からは前の続きに足されます', '「生中2杯とハイボール1杯、しみずで」「日本酒2合、8時から」のように話します', '「そのあと○○で」と話すと、はしご酒として2軒目に入ります', '入るだけで保存はされないので、内容を見て「記録する」を押してください'] },
@@ -4008,7 +4047,7 @@
   });
   // ---------- 分析 ----------
   const FEATURE_NAMES = {
-    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', shop_merge: 'お店をまとめる', wish: '行きたいお店', win_comment: '勝利のひとこと', split: '割り勘', voice: '話して入力', voice_err: '話して入力（聞き取れず）', voice_reconnect: '話して入力（つなぎ直し）', voice_sr: '話して入力（聞き取りの記録）',
+    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', shop_merge: 'お店をまとめる', wish: '行きたいお店', win_comment: '勝利のひとこと', split: '割り勘', cond: '翌朝の体調', voice: '話して入力', voice_err: '話して入力（聞き取れず）', voice_reconnect: '話して入力（つなぎ直し）', voice_sr: '話して入力（聞き取りの記録）',
     body: '体の記録', review_img: 'ふりかえりの画像', csv_export: 'CSV 書き出し', csv_import: 'CSV 取り込み', news: 'お知らせを見る',
     settings: '設定を開く', fav_kinds: 'よく飲むお酒', theme: '見た目を変える',
   };
