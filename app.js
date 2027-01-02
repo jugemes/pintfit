@@ -2,7 +2,7 @@
   'use strict';
 
   // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
-  const APP_V = '97';
+  const APP_V = '98';
   const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
   if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
 
@@ -2561,7 +2561,7 @@
       + `<div class="h-row"><span>休肝日（週あたり）</span><b>${r4.days ? Math.round((r4.freeDays / r4.days) * 7 * 10) / 10 : 0}日</b></div>`
       + (r4.days < 7 ? '<p class="h-note">記録が少ないため参考値です</p>' : '')
       + (p.sex ? '' : '<p class="h-note">性別を<button type="button" class="link-btn inline-link" data-health-edit>入れる</button>と、目安が性別に合います</p>')
-      + '<p class="src">基準：厚生労働省 飲酒ガイドライン（1日 男性40g・女性20g）</p></div>';
+      + '<p class="src">基準：厚生労働省 飲酒ガイドライン（1日 男性40g・女性20g）・<a href="https://pintfit.jugemes.com/keisan/" target="_blank" rel="noopener">計算のしかた</a></p></div>';
 
     html += weekdayHtml(map);
 

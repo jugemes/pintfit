@@ -1207,3 +1207,6 @@ input[type="date"]::-webkit-date-and-time-value { text-align: left; }
 .week-dots .plan i { border: 1px dashed var(--green); color: var(--green); font-size: 10px; }
 .review-banner + .review-banner { margin-top: 8px; }
 .review-banner.year { border-left-color: var(--green); }
+
+/* 計算のしかた（紹介サイト） */
+.src a { color: inherit; }
