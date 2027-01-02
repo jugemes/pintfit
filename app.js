@@ -2,7 +2,7 @@
   'use strict';
 
   // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
-  const APP_V = '98';
+  const APP_V = '99';
   const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
   if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
 
@@ -1500,6 +1500,7 @@
       mergeOutbox();
       renderAll();
       setTimeout(refreshVoiceReady, 0);
+      freeDoneTip();
     } catch (e) {
       let cache = null;
       try { cache = JSON.parse(localStorage.getItem(cacheKey()) || 'null'); } catch (_) { cache = null; }
@@ -1636,6 +1637,7 @@
     await Promise.all([loadPublicTiers(), loadCommWishes()]);
     await loadAdmin();
     renderAll();
+    freeDoneTip();
     loadCommunity(true);
   }
   // 管理者かどうかは Supabase 側（admins テーブル）で決まる。画面からは変えられない
@@ -2384,6 +2386,36 @@
     }
     return html + '<p class="h-note small">直近12週で、飲んだ日の割合です（休肝日を決めるときの参考に）</p></div>';
   }
+  // 休肝日の予定の曜日に、予定どおり休めたか（その月の、記録を始めた日から昨日まで）
+  function planStats(y, m) {
+    const wd = freeWdays();
+    const o = { n: 0, ok: 0 };
+    if (!wd.length) return o;
+    const map = byDayMap(S.drinks);
+    const first = ymd(startDay());
+    const today = todayKey();
+    const end = ymd(new Date(y, m + 1, 1));
+    for (let k = ymd(new Date(y, m, 1)); k < end && k <= today; k = addDays(k, 1)) {
+      if (k < first || (k === today && !countToday())) continue;
+      if (!wd.includes(parseYmd(k).getDay())) continue;
+      o.n++;
+      const v = map.get(k);
+      if (!(v && v.g > 0)) o.ok++;
+    }
+    return o;
+  }
+  // 昨日が休肝日の予定の曜日で、飲まずに過ごせたら、アプリを開いたときに一言（1日1回）
+  function freeDoneTip() {
+    if (!S.user || !S.loaded || !S.profile || S.offlineView) return;
+    const y = addDays(todayKey(), -1);
+    if (y < ymd(startDay()) || !freeWdays().includes(parseYmd(y).getDay())) return;
+    const v = byDayMap(S.drinks).get(y);
+    if (v && v.g > 0) return;
+    const key = 'pintfit:freeDone:' + S.user.id;
+    try { if (localStorage.getItem(key) === y) return; localStorage.setItem(key, y); } catch (_) { return; }
+    track('free_done');
+    toast(`昨日（${wdk(y)}）は予定どおり休肝日でした`);
+  }
   // 休肝日が何日続いているか、休肝日の目標を何週続けられたか
   function freeStreakHtml(map, ws, w, fg, first) {
     const today = todayKey();
@@ -2935,6 +2967,7 @@
     return {
       y, m, list, days, g, ml, dDays, rest: Math.max(0, days - dDays), wins, binge, top, best,
       week: days ? (g / days) * 7 : 0,
+      plan: m >= 0 ? planStats(y, m) : { n: 0, ok: 0 },
       cond: (() => { let n = 0, ok = 0; map.forEach((v, day) => { if (v.g > 0 && S.conditions.has(day)) { n++; if (!S.conditions.get(day)) ok++; } }); return { n, ok }; })(),
       topKind: topKind ? topKind[0] : '', topPlace: topPlace ? { name: topPlace.name, days: topPlace.days.size } : null, newPlaces,
       done: end <= parseYmd(todayKey()), places: placeDays.size,
@@ -2954,6 +2987,7 @@
       ['1週間あたり', `${fmtG(r.week)}${comp ? `<small>${comp}</small>` : ''}`],
       [`適量の目安（週${WEEK_GUIDE_G}g）`, r.week <= WEEK_GUIDE_G ? '範囲内' : `${Math.round(r.week - WEEK_GUIDE_G)}g 多め`],
       r.cond.n ? ['翌朝の体調', `二日酔いなし ${r.cond.ok}日<small>体調を記録した ${r.cond.n}日のうち${p.cond.n ? `（先月 ${p.cond.n}日のうち ${p.cond.ok}日）` : ''}</small>`] : null,
+      r.plan.n ? ['休肝日の予定の日', `${r.plan.ok}日 休めた<small>予定の日 ${r.plan.n}日のうち</small>`] : null,
       r.top ? ['いちばん飲んだ日', `${mdOf(parseYmd(r.top.day))}<small>ビール ${fmtMl(beerMl(r.top.g))} ぶん</small>`] : null,
       ['休肝日の連続', r.best ? `いちばん長くて ${r.best}日` : 'なし'],
       r.binge ? ['たくさん飲んだ日（60g以上）', `${r.binge}日`] : null,
@@ -3830,6 +3864,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2027-01-02', title: '休肝日の予定の振り返り', body: ['月のふりかえりに、休肝日の予定の曜日に休めた日の数が出ます', '予定の曜日に飲まずに過ごせた次の日は、アプリを開いたときに一言出ます'] },
     { id: '2027-01-01-6', title: '休肝日の曜日・ペースの一言・1年のまとめ', body: ['休肝日にする曜日を選べるようになりました（健康タブのいちばん下の「性別・体重・休肝日の目標を変える」から）', '選んだ曜日は、今週の丸に「予定」と出ます（夕方5時ごろに通知で知らせることもできます）', '曜日ごとの「休肝日にしやすい曜日」から、そのまま休肝日の曜日にできます', '飲んでいるペースが速めのときは、記録したときに一言出ます（1日1回まで）', '集計タブの「年」に、1年のまとめが出ます（1月のうちは、カレンダーの上からも開けます）'] },
     { id: '2027-01-01-5', title: '曜日ごと・飲むペース', body: ['健康タブに「曜日ごと」を足しました（直近12週で、飲むことが多い曜日と休肝日にしやすい曜日がわかります）', 'カレンダーでその日を開くと、何時間で飲んだかと1時間あたりの量が出ます（記録が2回以上ある日）', '体調と量の関係に「飲むペース」を足しました（ゆっくり飲んだ日と速めの日で、二日酔いをくらべられます）'] },
     { id: '2027-01-01-4', title: '休肝日の続き具合・お酒ごとの目安', body: ['健康タブの今週に、休肝日が何日続いているかと、休肝日の目標を何週続けられたかが出ます', '月のふりかえりに、二日酔いなしの日の数が出ます（先月とくらべられます）', '体調の記録がたまると、体調と量の関係に「お酒ごとのあなたの目安」が、いつもの1杯で何杯までかで出ます'] },
@@ -4227,7 +4262,7 @@
   });
   // ---------- 分析 ----------
   const FEATURE_NAMES = {
-    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', shop_merge: 'お店をまとめる', wish: '行きたいお店', win_comment: '勝利のひとこと', split: '割り勘', cond: '翌朝の体調', plan_wday: '休肝日の曜日を決める', pace_tip: 'ペースの一言', voice: '話して入力', voice_err: '話して入力（聞き取れず）', voice_reconnect: '話して入力（つなぎ直し）', voice_sr: '話して入力（聞き取りの記録）',
+    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', shop_merge: 'お店をまとめる', wish: '行きたいお店', win_comment: '勝利のひとこと', split: '割り勘', cond: '翌朝の体調', plan_wday: '休肝日の曜日を決める', free_done: '休肝日にできた一言', pace_tip: 'ペースの一言', voice: '話して入力', voice_err: '話して入力（聞き取れず）', voice_reconnect: '話して入力（つなぎ直し）', voice_sr: '話して入力（聞き取りの記録）',
     body: '体の記録', review_img: 'ふりかえりの画像', csv_export: 'CSV 書き出し', csv_import: 'CSV 取り込み', news: 'お知らせを見る',
     settings: '設定を開く', fav_kinds: 'よく飲むお酒', theme: '見た目を変える',
   };
