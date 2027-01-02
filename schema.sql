@@ -2031,7 +2031,7 @@ revoke all on public.google_states from anon, authenticated;
 
 grant all on public.google_states to service_role;
 
--- 連携が使えるか（鍵が入っているか）と、自分が連携しているか
+-- 連携が使えるか（鍵が入っているか）・みんなに出すか・自分が連携しているか
 create or replace function public.google_status()
 returns json
 language sql stable security definer set search_path = ''
@@ -2039,6 +2039,7 @@ as $$
   select json_build_object(
     'ready', exists (select 1 from public.app_secrets s where s.name = 'google_client_id' and s.value <> '')
          and exists (select 1 from public.app_secrets s where s.name = 'google_client_secret' and s.value <> ''),
+    'open', exists (select 1 from public.app_secrets s where s.name = 'google_open' and s.value = '1'),
     'linked', exists (select 1 from public.google_links g where g.user_id = (select auth.uid())),
     'linked_at', (select g.linked_at from public.google_links g where g.user_id = (select auth.uid())),
     'synced_at', (select g.synced_at from public.google_links g where g.user_id = (select auth.uid()))
@@ -2097,6 +2098,28 @@ $$;
 revoke all on function public.google_keys(uuid) from public, anon, authenticated;
 
 grant execute on function public.google_keys(uuid) to service_role;
+
+-- Fitbit 連携を、管理者とつないだ人のほかにも出すか（管理者が切り替える）
+create or replace function public.admin_set_google_open(p_open boolean)
+returns boolean
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  if p_open then
+    insert into public.app_secrets (name, value, updated_at) values ('google_open', '1', now())
+    on conflict (name) do update set value = '1', updated_at = now();
+  else
+    delete from public.app_secrets where name = 'google_open';
+  end if;
+  perform public.admin_log_add(case when p_open then 'Fitbit 連携をみんなに出す' else 'Fitbit 連携を管理者だけにする' end, 'Google');
+  return p_open;
+end;
+$$;
+
+revoke all on function public.admin_set_google_open(boolean) from public, anon;
+
+grant execute on function public.admin_set_google_open(boolean) to authenticated;
 
 -- =========================================================
 -- SQL の準備状況（管理者メニューに出す）

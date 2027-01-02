@@ -640,6 +640,8 @@
       <label class="field"><span>クライアント ID</span><input type="text" id="googleIdInput" autocomplete="off" spellcheck="false" placeholder="….apps.googleusercontent.com"></label>
       <label class="field"><span>クライアント シークレット</span><input type="password" id="googleSecretInput" autocomplete="off" spellcheck="false" placeholder="GOCSPX-…"></label>
       <div class="admin-actions"><button type="button" class="btn primary" id="googleKeySave">入れる</button><button type="button" class="btn" id="googleKeyDel">消す</button></div>
+      <p class="hint">みんなに出すまでは、「Fitbit の睡眠」は管理者と、もうつないだ人にだけ出ます</p>
+      <div class="admin-actions"><button type="button" class="btn" id="googleOpen">みんなに出す</button></div>
     </div>
     <p id="adminMsg" class="msg" role="alert"></p>
     <button type="button" class="btn wide" id="adminReload">再読み込み</button>
@@ -703,6 +705,6 @@
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=1"></script>
-<script src="app.js?v=104"></script>
+<script src="app.js?v=105"></script>
 </body>
 </html>

@@ -2,7 +2,7 @@
   'use strict';
 
   // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
-  const APP_V = '104';
+  const APP_V = '105';
   const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
   if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
 
@@ -4534,6 +4534,7 @@
       }).catch((e) => { $('#adminLogs').innerHTML = /schema\.sql/.test(String(e && e.message)) ? adminFail(new Error('Supabase で schema.sql の全文を実行すると見られます')) : adminFail(e); }),
       Promise.resolve(sb.rpc('google_status')).then((r) => {
         $('#googleKeyState').textContent = r && r.data && r.data.ready ? '入っています' : 'まだ入っていません';
+        googleOpenBtn(!!(r && r.data && r.data.open));
       }, () => {}),
       refreshVoiceReady().then((on) => {
         $('#voiceKeyState').textContent = on ? '入っています（iPhone は録音して文字にします）' : 'まだ入っていません（iPhone は開いて1回だけ話せます）';
@@ -4567,6 +4568,19 @@
     $('#googleKeyState').textContent = data ? '入れました（健康タブの体の記録に「Fitbit の睡眠」が出ます）' : '消しました';
     loadGoogle();
   }
+  function googleOpenBtn(open) {
+    const b = $('#googleOpen');
+    b.dataset.open = open ? '1' : '';
+    b.textContent = open ? '管理者だけにする（いまはみんなに出ています）' : 'みんなに出す';
+  }
+  $('#googleOpen').addEventListener('click', async () => {
+    const open = !$('#googleOpen').dataset.open;
+    if (open && !confirm('「Fitbit の睡眠」をみんなに出しますか？\nGoogle Cloud をテスト中のままにしていると、テストユーザーに入れた人しかつなげません')) return;
+    const { data, error } = await sb.rpc('admin_set_google_open', { p_open: open });
+    if (error) { $('#googleKeyState').textContent = msg(error); return; }
+    googleOpenBtn(!!data);
+    loadGoogle();
+  });
   $('#googleKeySave').addEventListener('click', () => saveGoogleKey(false));
   $('#googleKeyDel').addEventListener('click', () => saveGoogleKey(true));
   $('#voiceKeySave').addEventListener('click', () => saveVoiceKey(false));
@@ -5045,6 +5059,7 @@
   function googleRowHtml() {
     const g = S.google;
     if (!g || !g.ready) return '';
+    if (!g.linked && !g.open && !S.isAdmin) return '';
     if (!g.linked) return '<div class="h-row google-row"><span>Fitbit の睡眠</span><button type="button" class="link-btn" id="googleLink">つなぐ</button></div>';
     const t = g.synced_at ? new Date(g.synced_at) : null;
     return `<div class="h-row google-row"><span>Fitbit の睡眠</span><small>${t ? `${t.getMonth() + 1}/${t.getDate()} ${hm(t)} に読みました` : 'つないであります'}</small>`
