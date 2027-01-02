@@ -2,7 +2,7 @@
   'use strict';
 
   // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
-  const APP_V = '103';
+  const APP_V = '104';
   const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
   if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
 
@@ -4961,9 +4961,12 @@
     const out = new Map();
     (nights || []).forEach((n) => {
       if (!n || !n.end || n.main === false) return;
+      // 時差が 0 や空で来たときは、この端末の時刻（ふつうは日本時間）で起きた日を決める
       const m = /^(-?\d+(?:\.\d+)?)s$/.exec(n.endOffset || '');
-      const off = m ? Number(m[1]) * 1000 : 9 * 3600e3;
-      const day = new Date(new Date(n.end).getTime() + off).toISOString().slice(0, 10);
+      const off = m ? Number(m[1]) * 1000 : 0;
+      const t = new Date(n.end);
+      if (Number.isNaN(t.getTime())) return;
+      const day = off ? new Date(t.getTime() + off).toISOString().slice(0, 10) : ymd(t);
       const min = Number(n.asleep) || Number(n.inBed) || 0;
       if (min > 0) out.set(day, (out.get(day) || 0) + min);
     });
@@ -4974,7 +4977,9 @@
     if (sleepBusy || !S.user) return;
     sleepBusy = true;
     try {
-      const last = S.body.filter((x) => x.sleep_src === 'fitbit').map((x) => x.day).pop();
+      const fixKey = `pintfit:sleepDay2:${S.user.id}`;
+      const full = !localStorage.getItem(fixKey);
+      const last = full ? null : S.body.filter((x) => x.sleep_src === 'fitbit').map((x) => x.day).pop();
       const from = addDays(last && last > addDays(todayKey(), -30) ? last : todayKey(), last ? -2 : -30);
       const out = await googleCall('sleep', { from });
       if (out.error) {
@@ -4994,12 +4999,23 @@
         if (rec && rec.sleep_src === 'fitbit' && Number(rec.sleep_h) === h) return;
         rows.push({ user_id: S.user.id, day, sleep_h: h, sleep_src: 'fitbit', updated_at: new Date().toISOString() });
       });
+      // 読んだ範囲にあるのに、今回の結果にない Fitbit の睡眠は外す（日付のずれの直し）
+      const stale = S.body.filter((x) => x.sleep_src === 'fitbit' && x.day >= addDays(from, 1) && !map.has(x.day));
+      for (const x of stale) {
+        const keep = x.weight_kg != null || x.bp_high != null || x.bp_low != null;
+        const r = keep
+          ? await sb.from('body_logs').update({ sleep_h: null, sleep_src: null, updated_at: new Date().toISOString() }).eq('user_id', S.user.id).eq('day', x.day)
+          : await sb.from('body_logs').delete().eq('user_id', S.user.id).eq('day', x.day);
+        if (r && r.error) continue;
+        S.body = keep ? S.body.map((y) => (y.day === x.day ? { ...y, sleep_h: null, sleep_src: null } : y)) : S.body.filter((y) => y.day !== x.day);
+      }
       if (rows.length) {
         const { data, error } = await sb.from('body_logs').upsert(rows, { onConflict: 'user_id,day' }).select();
         if (error) { if (manual) toast(msg(error)); return; }
         const got = new Map((data && data.length ? data : rows).map((x) => [x.day, x]));
         S.body = S.body.filter((x) => !got.has(x.day)).concat(Array.from(got.values())).sort((x, y) => x.day.localeCompare(y.day));
       }
+      localStorage.setItem(fixKey, '1');
       S.google = { ...(S.google || {}), linked: true, synced_at: new Date().toISOString() };
       for (const d of Array.from(S.conditions.keys())) await autoSleepTag(d);
       track('google_sync', String(rows.length));
