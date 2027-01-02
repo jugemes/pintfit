@@ -2053,6 +2053,19 @@ alter table public.body_logs add constraint body_logs_weight_src_check check (we
 -- つないだときに Google が許した範囲（心拍も読めるか）
 alter table public.google_links add column if not exists scopes text;
 
+-- Google Health から消費カロリーも入れる
+alter table public.body_logs add column if not exists kcal_total integer;
+
+alter table public.body_logs drop constraint if exists body_logs_kcal_total_check;
+
+alter table public.body_logs add constraint body_logs_kcal_total_check check (kcal_total is null or kcal_total between 0 and 20000);
+
+alter table public.body_logs add column if not exists kcal_active integer;
+
+alter table public.body_logs drop constraint if exists body_logs_kcal_active_check;
+
+alter table public.body_logs add constraint body_logs_kcal_active_check check (kcal_active is null or kcal_active between 0 and 20000);
+
 -- 連携が使えるか（鍵が入っているか）・みんなに出すか・自分が連携しているか
 create or replace function public.google_status()
 returns json
@@ -2064,6 +2077,7 @@ as $$
     'open', exists (select 1 from public.app_secrets s where s.name = 'google_open' and s.value = '1'),
     'linked', exists (select 1 from public.google_links g where g.user_id = (select auth.uid())),
     'hr', exists (select 1 from public.google_links g where g.user_id = (select auth.uid()) and coalesce(g.scopes, '') like '%health_metrics_and_measurements%'),
+    'act', exists (select 1 from public.google_links g where g.user_id = (select auth.uid()) and coalesce(g.scopes, '') like '%activity_and_fitness%'),
     'linked_at', (select g.linked_at from public.google_links g where g.user_id = (select auth.uid())),
     'synced_at', (select g.synced_at from public.google_links g where g.user_id = (select auth.uid()))
   );

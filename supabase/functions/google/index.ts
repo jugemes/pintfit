@@ -11,8 +11,8 @@ const CORS = {
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
 };
 const APP_URL = 'https://jugemes.github.io/pintfit/';
-// 睡眠と、安静時心拍数・心拍変動・体重（health_metrics_and_measurements）
-const SCOPE = ['sleep.readonly', 'health_metrics_and_measurements.readonly'].map((x) => `https://www.googleapis.com/auth/googlehealth.${x}`).join(' ');
+// 睡眠と、安静時心拍数・心拍変動・体重（health_metrics_and_measurements）と、消費カロリー（activity_and_fitness）
+const SCOPE = ['sleep.readonly', 'health_metrics_and_measurements.readonly', 'activity_and_fitness.readonly'].map((x) => `https://www.googleapis.com/auth/googlehealth.${x}`).join(' ');
 const HEALTH = 'https://health.googleapis.com/v4/users/me';
 
 type Env = { url: string; key: string };
@@ -210,9 +210,40 @@ export async function handle(req: Request, env: Env = serverEnv()): Promise<Resp
         const civ = st.civilTime && st.civilTime.date ? dateOf(st.civilTime.date) : '';
         return { date: civ, time: st.physicalTime || '', offset: st.utcOffset || '', kg: Number(x.weightGrams) / 1000 };
       }).filter((x) => x.kg > 0 && (x.date || x.time));
-      const missing = [rh, hv, wt].some((x) => x.status === 403);
-      const errs = [['rhr', rh], ['hrv', hv], ['weight', wt]].filter(([, x]) => !(x as { ok: boolean }).ok && (x as { status: number }).status !== 403).map(([k, x]) => `${k}_${(x as { status: number }).status}`);
-      return json({ nights, rhr, hrv, weights, missing, errs });
+      // 1日ごとの消費カロリー（合計と活動分）。合計は14日ずつしか聞けないので分けて聞く
+      const civ = (d: string) => { const [y, m, dd] = d.split('-').map(Number); return { date: { year: y, month: m, day: dd }, time: {} }; };
+      const addD = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+      const end = addD(new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), 1);
+      let shape = '';
+      const rollup = async (type: string) => {
+        const out: { date: string; kcal: number }[] = [];
+        let status = 200;
+        for (let a = from as string; a < end; a = addD(a, 14)) {
+          const b = addD(a, 14) < end ? addD(a, 14) : end;
+          const r = await fetch(`${HEALTH}/dataTypes/${type}/dataPoints:dailyRollUp`, {
+            method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ range: { start: civ(a), end: civ(b) }, windowSizeDays: 1 }),
+          });
+          if (!r.ok) { status = r.status; if (!shape) shape = `${type}:${r.status}:${(await r.text()).slice(0, 160)}`; break; }
+          const d = await r.json() as { rollupDataPoints?: Record<string, any>[] };
+          (d.rollupDataPoints || []).forEach((x) => {
+            const date = x.civilStartTime && x.civilStartTime.date ? dateOf(x.civilStartTime.date) : '';
+            const vk = Object.keys(x).find((k) => k !== 'civilStartTime' && k !== 'civilEndTime' && x[k] && typeof x[k] === 'object');
+            const v = vk ? x[vk] : null;
+            if (!shape && v) shape = `${type}:${vk}:${Object.keys(v).join(',')}`;
+            const nk = v ? Object.keys(v).find((k) => /sum|kcal|total/i.test(k) && !Number.isNaN(Number(v[k]))) : '';
+            const kcal = nk ? Number(v[nk]) : NaN;
+            if (date && kcal >= 0) out.push({ date, kcal: Math.round(kcal) });
+          });
+        }
+        return { ok: status === 200, status, items: out };
+      };
+      const [kt, ka] = await Promise.all([rollup('total-calories'), rollup('active-energy-burned')]);
+      const kcal = kt.items.map((x) => ({ date: x.date, total: x.kcal, active: (ka.items.find((y) => y.date === x.date) || { kcal: null }).kcal }));
+      ka.items.forEach((y) => { if (!kcal.some((x) => x.date === y.date)) kcal.push({ date: y.date, total: null as unknown as number, active: y.kcal }); });
+      const missing = [rh, hv, wt, kt, ka].some((x) => x.status === 403);
+      const errs = [['rhr', rh], ['hrv', hv], ['weight', wt], ['kcal', kt], ['active', ka]].filter(([, x]) => !(x as { ok: boolean }).ok && (x as { status: number }).status !== 403).map(([k, x]) => `${k}_${(x as { status: number }).status}`);
+      return json({ nights, rhr, hrv, weights, kcal, missing, errs, shape });
     }
     return json({ error: 'unknown' }, 400);
   } catch (e) {

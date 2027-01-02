@@ -2,7 +2,7 @@
   'use strict';
 
   // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
-  const APP_V = '107';
+  const APP_V = '108';
   const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
   if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
 
@@ -4004,6 +4004,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2027-01-02-7', title: 'Google Health から消費カロリーも', body: ['Google Health をつなぐと、1日の消費カロリーも体の記録に入ります', '飲んだ日のアルコール分のカロリーと、その日に体を動かして消費した分を並べて見られます（もうつないでいる人は、一度つなぎ直してください）'] },
     { id: '2027-01-02-6', title: 'Google Health から心拍と体重も', body: ['健康タブで Google Health をつなぐと、睡眠のほかに安静時心拍数・心拍変動（HRV）・体重も体の記録に入ります（Fitbit のほか、Google Health に取り込んだヘルスケアの記録も入ります）', 'お酒を飲んだ翌朝と飲まなかった朝の心拍を並べて見られます（もうつないでいる人は、一度つなぎ直してください）'] },
     { id: '2027-01-02-5', title: 'Fitbit の睡眠を読み込めるように', body: ['健康タブの体の記録で「Fitbit の睡眠」をつなぐと、眠っていた時間が体の記録に入ります', '飲んだ次の朝の睡眠が6時間より短いときは、翌朝の体調の「あったこと」に寝不足が入ります（外せば入れ直しません）'] },
     { id: '2027-01-02-4', title: 'お店を二日酔いの少ない順に', body: ['お店ティア表の上で「二日酔いの少ない順」を選ぶと、行った次の朝に二日酔いになった割合の少ない順に並びます', 'よく行くお店ほど回数が多くなるので、回数ではなく割合で並べています（体調を2日以上入れたお店だけ）'] },
@@ -4407,7 +4408,7 @@
   });
   // ---------- 分析 ----------
   const FEATURE_NAMES = {
-    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', shop_merge: 'お店をまとめる', wish: '行きたいお店', win_comment: '勝利のひとこと', split: '割り勘', cond: '翌朝の体調', plan_wday: '休肝日の曜日を決める', free_done: '休肝日にできた一言', cond_tag: '二日酔いの日にあったこと', csv_cond: '翌朝の体調 CSV', shop_hang: '二日酔いの少ない順', google_link: 'Google Health 連携', google_sync: 'Google Health を読む', pace_tip: 'ペースの一言', voice: '話して入力', voice_err: '話して入力（聞き取れず）', voice_reconnect: '話して入力（つなぎ直し）', voice_sr: '話して入力（聞き取りの記録）',
+    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', shop_merge: 'お店をまとめる', wish: '行きたいお店', win_comment: '勝利のひとこと', split: '割り勘', cond: '翌朝の体調', plan_wday: '休肝日の曜日を決める', free_done: '休肝日にできた一言', cond_tag: '二日酔いの日にあったこと', csv_cond: '翌朝の体調 CSV', shop_hang: '二日酔いの少ない順', google_shape: 'Google Health（形）', google_err: 'Google Health（失敗）', google_link: 'Google Health 連携', google_sync: 'Google Health を読む', pace_tip: 'ペースの一言', voice: '話して入力', voice_err: '話して入力（聞き取れず）', voice_reconnect: '話して入力（つなぎ直し）', voice_sr: '話して入力（聞き取りの記録）',
     body: '体の記録', review_img: 'ふりかえりの画像', csv_export: 'CSV 書き出し', csv_import: 'CSV 取り込み', news: 'お知らせを見る',
     settings: '設定を開く', fav_kinds: 'よく飲むお酒', theme: '見た目を変える',
   };
@@ -5017,7 +5018,11 @@
         if (!day && x.time) { const m = /^(-?\d+(?:\.\d+)?)s$/.exec(x.offset || ''); const off = m ? Number(m[1]) * 1000 : 0; const t = new Date(x.time); if (!Number.isNaN(t.getTime())) day = off ? new Date(t.getTime() + off).toISOString().slice(0, 10) : ymd(t); }
         put(day, 'weight_kg', v);
       });
-      const COLS = ['weight_kg', 'bp_high', 'bp_low', 'sleep_h', 'sleep_src', 'rhr', 'hrv', 'weight_src'];
+      (out.kcal || []).forEach((x) => {
+        if (x.total != null && x.total >= 0 && x.total <= 20000) put(x.date, 'kcal_total', Math.round(x.total));
+        if (x.active != null && x.active >= 0 && x.active <= 20000) put(x.date, 'kcal_active', Math.round(x.active));
+      });
+      const COLS = ['weight_kg', 'bp_high', 'bp_low', 'sleep_h', 'sleep_src', 'rhr', 'hrv', 'weight_src', 'kcal_total', 'kcal_active'];
       const rows = [];
       patch.forEach((o, day) => {
         const rec = S.body.find((x) => x.day === day) || {};
@@ -5027,13 +5032,15 @@
         if (o.sleep_h != null && (rec.sleep_h == null || rec.sleep_src === 'fitbit') && !(rec.sleep_src === 'fitbit' && Number(rec.sleep_h) === o.sleep_h)) { row.sleep_h = o.sleep_h; row.sleep_src = 'fitbit'; changed = true; }
         if (o.rhr != null && Number(rec.rhr) !== o.rhr) { row.rhr = o.rhr; changed = true; }
         if (o.hrv != null && Number(rec.hrv) !== o.hrv) { row.hrv = o.hrv; changed = true; }
+        if (o.kcal_total != null && Number(rec.kcal_total) !== o.kcal_total) { row.kcal_total = o.kcal_total; changed = true; }
+        if (o.kcal_active != null && Number(rec.kcal_active) !== o.kcal_active) { row.kcal_active = o.kcal_active; changed = true; }
         if (o.weight_kg != null && (rec.weight_kg == null || rec.weight_src === 'fitbit') && !(rec.weight_src === 'fitbit' && Number(rec.weight_kg) === o.weight_kg)) { row.weight_kg = o.weight_kg; row.weight_src = 'fitbit'; changed = true; }
         if (changed) rows.push({ user_id: S.user.id, day, ...row, updated_at: new Date().toISOString() });
       });
       // 読んだ範囲にあるのに、今回の結果にない Fitbit の睡眠は外す（日付のずれの直し）
       const stale = S.body.filter((x) => x.sleep_src === 'fitbit' && x.day >= addDays(from, 1) && !map.has(x.day));
       for (const x of stale) {
-        const keep = x.weight_kg != null || x.bp_high != null || x.bp_low != null || x.rhr != null || x.hrv != null;
+        const keep = x.weight_kg != null || x.bp_high != null || x.bp_low != null || x.rhr != null || x.hrv != null || x.kcal_total != null || x.kcal_active != null;
         const r = keep
           ? await sb.from('body_logs').update({ sleep_h: null, sleep_src: null, updated_at: new Date().toISOString() }).eq('user_id', S.user.id).eq('day', x.day)
           : await sb.from('body_logs').delete().eq('user_id', S.user.id).eq('day', x.day);
@@ -5050,8 +5057,11 @@
       S.google = { ...(S.google || {}), linked: true, synced_at: new Date().toISOString() };
       for (const d of Array.from(S.conditions.keys())) await autoSleepTag(d);
       track('google_sync', String(rows.length));
+      if (out.shape && !localStorage.getItem('pintfit:gshape')) { track('google_shape', String(out.shape).slice(0, 180)); localStorage.setItem('pintfit:gshape', '1'); }
+      if (out.errs && out.errs.length) track('google_err', out.errs.join(',').slice(0, 80));
       renderAll();
-      if (out.hr === undefined && Array.isArray(out.rhr) && !out.missing && (out.rhr.length || out.hrv.length)) S.google.hr = true;
+      if (Array.isArray(out.rhr) && !out.missing && (out.rhr.length || out.hrv.length)) S.google.hr = true;
+      if (Array.isArray(out.kcal) && !out.missing && out.kcal.length) S.google.act = true;
       if (manual) toast(rows.length ? `Google Health から${rows.length}日分入れました` : 'Google Health の記録は最新です');
     } catch (_) {
       if (manual) toast('Google Health を読めませんでした');
@@ -5079,11 +5089,11 @@
     if (!g || !g.ready) return '';
     if (!g.linked && !g.open && !S.isAdmin) return '';
     if (!g.linked) return '<div class="h-row google-row"><span>Google Health（Fitbit など）</span><button type="button" class="link-btn" id="googleLink">つなぐ</button>'
-      + '<small>Google Health にある睡眠・安静時心拍数・心拍変動・体重を読んで、体の記録に入れます（<a href="https://pintfit.jugemes.com/privacy/" target="_blank" rel="noopener">扱いについて</a>）</small></div>';
+      + '<small>Google Health にある睡眠・消費カロリー・安静時心拍数・心拍変動・体重を読んで、体の記録に入れます（<a href="https://pintfit.jugemes.com/privacy/" target="_blank" rel="noopener">扱いについて</a>）</small></div>';
     const t = g.synced_at ? new Date(g.synced_at) : null;
     return `<div class="h-row google-row"><span>Google Health</span><small>${t ? `${t.getMonth() + 1}/${t.getDate()} ${hm(t)} に読みました` : 'つないであります'}</small>`
       + '<button type="button" class="link-btn" id="googleSync">読む</button><button type="button" class="link-btn muted" id="googleUnlink">やめる</button>'
-      + (g.hr ? '' : '<small class="google-more">心拍と体重も読むには、一度つなぎ直してください <button type="button" class="link-btn" id="googleLink">つなぎ直す</button></small>') + '</div>';
+      + (g.hr && g.act ? '' : '<small class="google-more">消費カロリー・心拍・体重も読むには、一度つなぎ直してください <button type="button" class="link-btn" id="googleLink">つなぎ直す</button></small>') + '</div>';
   }
   document.addEventListener('click', async (ev) => {
     if (ev.target.closest('#googleLink')) {
@@ -5117,6 +5127,16 @@
     if (sl) html += `<div class="h-row"><span>睡眠</span><b>${Number(sl.sleep_h)}時間</b><small>${mdk(sl.day)}</small></div>`;
     const rh = lastOf('rhr');
     const hv = lastOf('hrv');
+    const kc = lastOf('kcal_total') || lastOf('kcal_active');
+    if (kc) html += `<div class="h-row"><span>消費カロリー</span><b>${Number(kc.kcal_total != null ? kc.kcal_total : kc.kcal_active).toLocaleString()}kcal</b><small>${mdk(kc.day)}${kc.kcal_total != null && kc.kcal_active != null ? `・うち体を動かした分 ${Number(kc.kcal_active).toLocaleString()}kcal` : ''}</small></div>`;
+    // 飲んだ日の、アルコール分のカロリーと、その日の消費（純アルコール 1g＝7kcal）
+    const kdays = S.body.filter((x) => (x.kcal_active != null || x.kcal_total != null) && map.get(x.day) && map.get(x.day).g > 0);
+    if (kdays.length) {
+      const avg = (arr) => Math.round(arr.reduce((t, v) => t + v, 0) / arr.length);
+      const alc = avg(kdays.map((x) => map.get(x.day).g * 7));
+      const act = kdays.filter((x) => x.kcal_active != null);
+      html += `<div class="h-row"><span>飲んだ日のアルコール分</span><b>${alc.toLocaleString()}kcal</b><small>${act.length ? `その日に体を動かして消費 平均 ${avg(act.map((x) => Number(x.kcal_active))).toLocaleString()}kcal・` : ''}純アルコール 1g＝7kcal・糖分は含みません</small></div>`;
+    }
     if (rh) html += `<div class="h-row"><span>安静時心拍数</span><b>${rh.rhr}</b><small>${mdk(rh.day)}</small></div>`;
     if (hv) html += `<div class="h-row"><span>心拍変動（HRV）</span><b>${Number(hv.hrv)}ms</b><small>${mdk(hv.day)}</small></div>`;
     const sleeps = S.body.filter((x) => x.sleep_h != null);
@@ -5138,7 +5158,7 @@
     });
     html += googleRowHtml();
     html += '<div class="body-list">' + S.body.slice(-7).reverse().map((x) => `<button type="button" class="body-item" data-body="${x.day}"><span>${mdk(x.day)}</span>`
-      + `<small>${[x.weight_kg != null ? Number(x.weight_kg) + 'kg' : '', x.bp_high != null ? `${x.bp_high}/${x.bp_low != null ? x.bp_low : '—'}` : '', x.sleep_h != null ? Number(x.sleep_h) + '時間' + (x.sleep_src === 'fitbit' ? '（自動）' : '') : '', x.rhr != null ? `心拍 ${x.rhr}` : ''].filter(Boolean).join('・')}</small></button>`).join('') + '</div>';
+      + `<small>${[x.weight_kg != null ? Number(x.weight_kg) + 'kg' : '', x.bp_high != null ? `${x.bp_high}/${x.bp_low != null ? x.bp_low : '—'}` : '', x.sleep_h != null ? Number(x.sleep_h) + '時間' + (x.sleep_src === 'fitbit' ? '（自動）' : '') : '', x.kcal_total != null ? `${Number(x.kcal_total).toLocaleString()}kcal` : '', x.rhr != null ? `心拍 ${x.rhr}` : ''].filter(Boolean).join('・')}</small></button>`).join('') + '</div>';
     return html + '</div>';
   }
   function openBody(day) {
