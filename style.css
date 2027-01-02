@@ -1223,3 +1223,7 @@ input[type="date"]::-webkit-date-and-time-value { text-align: left; }
 .shop-amt { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; padding: 10px 0 12px; border-bottom: 1px solid var(--hair, #eee); margin-bottom: 6px; }
 .shop-amt span { font-weight: 700; }
 .shop-amt small { grid-column: 1 / -1; color: var(--muted, #8a7866); font-size: 12px; }
+
+/* あったことごとの二日酔い */
+.cr-cmp { padding: 6px 0 4px; border-top: 1px solid var(--hair, #eee); }
+.cr-cmp > p { margin: 4px 0 0; font-size: 14px; }

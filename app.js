@@ -2,7 +2,7 @@
   'use strict';
 
   // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
-  const APP_V = '100';
+  const APP_V = '101';
   const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
   if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
 
@@ -1814,7 +1814,7 @@
         + `<div class="line-body"><div class="meter-bar"><i style="width:${lp}%"></i></div>`
         + `<p>ビール換算 <b>${fmtMl(beerMl(v.g))}</b> ／ WINライン ${LINE_L}L</p>`
         + (won ? winCmtHtml(S.sel) : '') + '</div></div>';
-      if (v.g > 0 && S.sel < todayKey()) html += `<div class="cond-box"><p>翌朝の二日酔い</p>${condChips(S.sel)}${S.conditions.get(S.sel) >= 1 ? condTagsHtml(S.sel) : ''}</div>`;
+      if (v.g > 0 && S.sel < todayKey()) html += `<div class="cond-box"><p>翌朝の二日酔い</p>${condChips(S.sel)}${S.conditions.has(S.sel) ? condTagsHtml(S.sel) : ''}</div>`;
       html += hkBoxHtml(S.sel, v);
       const items = v.items.slice().sort(byTime);
       // 同じお酒（種類・量・度数・お店）は、いちばん後の記録にだけ ＋1 を出す
@@ -2319,7 +2319,7 @@
       return;
     }
     track('cond', String(lv));
-    S.tagDay = lv >= 1 && fromBanner ? day : null;
+    S.tagDay = fromBanner ? day : null;
     renderAskBanner();
     const d = parseYmd(day);
     toast(`${d.getMonth() + 1}/${d.getDate()}の翌朝の二日酔い：${HANG[lv]}`);
@@ -2333,7 +2333,7 @@
     const box = $('#askBanner');
     if (!box) return;
     const ask = S.loaded !== false ? askCondDay(byDayMap(S.drinks)) : null;
-    const td = !ask && S.tagDay && S.conditions.get(S.tagDay) >= 1 ? S.tagDay : null;
+    const td = !ask && S.tagDay && S.conditions.has(S.tagDay) ? S.tagDay : null;
     box.hidden = !ask && !td;
     box.innerHTML = ask ? `<div class="card ask-card cal-ask"><p class="ask-q">二日酔い<small>${mdk(ask)}（${wdk(ask)}）の翌朝</small></p>${condChips(ask)}</div>`
       : td ? `<div class="card ask-card cal-ask"><p class="ask-q">二日酔い：${HANG[S.conditions.get(td)]}<small>${mdk(td)}（${wdk(td)}）の翌朝</small><button type="button" class="rb-close tag-close" data-tag-close aria-label="閉じる">×</button></p>${condTagsHtml(td)}</div>` : '';
@@ -2468,7 +2468,7 @@
   const COND_TAGS = ['寝不足', '空きっ腹', 'ちゃんぽん', '水をあまり飲まなかった', '疲れていた'];
   function condTagsHtml(day) {
     const info = S.condInfo.get(day) || { tags: [], memo: '' };
-    return `<div class="cond-tags"><p>あったこと（いくつでも）</p><div class="chips">`
+    return `<div class="cond-tags"><p>あったこと（いくつでも・なくてもよい）</p><div class="chips">`
       + COND_TAGS.map((t) => `<button type="button" class="chip${info.tags.includes(t) ? ' on' : ''}" data-ctag="${day}" data-tag="${t}">${t}</button>`).join('')
       + `</div><input type="text" class="cond-memo" data-cmemo="${day}" maxlength="100" placeholder="ひとこと（例：ほとんど食べずに飲んだ）" value="${esc(info.memo)}"></div>`;
   }
@@ -2502,8 +2502,25 @@
     const cnt = new Map();
     bad.forEach((x) => ((S.condInfo.get(x.k) || {}).tags || []).forEach((t) => cnt.set(t, (cnt.get(t) || 0) + 1)));
     if (!cnt.size) return '';
-    return `<h4 class="cr-h">二日酔いの日にあったこと</h4>`
+    let html = `<h4 class="cr-h">二日酔いの日にあったこと</h4>`
       + Array.from(cnt).sort((a, b) => b[1] - a[1]).map(([t, n]) => `<div class="h-row"><span>${esc(t)}</span><b>${n}日</b><small>二日酔いの日 ${bad.length}日のうち</small></div>`).join('');
+    // あったことをつけた日があるとき：その日と、ほかの日で二日酔いの割合をくらべる（量の平均も並べる）
+    const tagged = logs.filter((x) => ((S.condInfo.get(x.k) || {}).tags || []).length || ((S.condInfo.get(x.k) || {}).memo || ''));
+    if (tagged.length) {
+      const has = (x, t) => ((S.condInfo.get(x.k) || {}).tags || []).includes(t);
+      const avgG = (a) => a.reduce((s, x) => s + x.v.g, 0) / a.length;
+      const cmp = COND_TAGS.map((t) => ({ t, a: logs.filter((x) => has(x, t)), b: logs.filter((x) => !has(x, t)) }))
+        .filter((r) => r.a.length >= 2 && r.b.length >= 2);
+      if (cmp.length) {
+        html += `<h4 class="cr-h">あったことごとの二日酔い</h4>` + cmp.map((r) => {
+          const ra = Math.round(r.a.filter((x) => x.hv >= 1).length / r.a.length * 100), rb = Math.round(r.b.filter((x) => x.hv >= 1).length / r.b.length * 100);
+          return `<div class="cr-cmp">`
+            + `<div class="h-row"><span>${esc(r.t)}の日</span><b>${ra}%</b><small>${r.a.length}日・平均 ${fmtG(avgG(r.a))}</small></div>`
+            + `<div class="h-row"><span>ほかの日</span><b>${rb}%</b><small>${r.b.length}日・平均 ${fmtG(avgG(r.b))}</small></div></div>`;
+        }).join('');
+      }
+    }
+    return html;
   }
   // 翌朝の体調の記録から、その人が二日酔いになりやすくなる量（はっきりしないときは null）
   function condLogsOf(map) {
@@ -3498,7 +3515,13 @@
     const all = Array.from(byDayMap(S.drinks).values()).filter((v) => v.g > 0);
     const usual = all.length ? all.reduce((a, v) => a + v.g, 0) / all.length : 0;
     const much = list.length >= 2 && usual > 0 && avg >= usual * 1.2;
+    // 行った次の朝の二日酔い（体調を入れた日だけ）
+    const cd = list.filter(([k]) => S.conditions.has(k));
+    const hang = cd.filter(([k]) => S.conditions.get(k) >= 1).length;
+    const allC = Array.from(S.conditions.entries()).filter(([k]) => { const v = byDayMap(S.drinks).get(k); return v && v.g > 0; });
+    const allRate = allC.length ? allC.filter(([, h]) => h >= 1).length / allC.length : 0;
     box.innerHTML = (list.length ? `<div class="shop-amt"><span>1回あたり</span><b>${fmtG(avg)}</b><small>ふだんの飲んだ日は ${fmtG(usual)}${much ? '・このお店では多めです' : ''}</small></div>` : '')
+      + (cd.length >= 2 ? `<div class="shop-amt"><span>次の朝の二日酔い</span><b>${Math.round(hang / cd.length * 100)}%</b><small>体調を入れた ${cd.length}日のうち ${hang}日${allC.length >= 2 ? `・ふだんは ${Math.round(allRate * 100)}%` : ''}</small></div>` : '')
       + `<h4>来店した日（${list.length}回）</h4>`
       + list.map(([k, v]) => {
         const d = parseYmd(k);
@@ -3939,6 +3962,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2027-01-02-3', title: 'あったことごとの二日酔い・お店ごとの二日酔い', body: ['「あったこと」は、二日酔いがなかった日にもつけられます', 'つけた日が増えると、体調と量の関係に、寝不足の日とほかの日の二日酔いの割合が並びます（量の平均もいっしょに出ます）', 'お店の画面に、行った次の朝の二日酔いの割合が出ます', '設定から、翌朝の体調を CSV で書き出せます（あったこと・メモも入ります）'] },
     { id: '2027-01-02-2', title: '二日酔いの日のメモ・お店ごとの量', body: ['二日酔いを入れた日は、寝不足・空きっ腹などのあったことと、ひとことメモを残せます（体調と量の関係に、よくあったことが出ます）', 'お店の画面に、そのお店での1回あたりの量が出ます（ふだんより多めのお店はお知らせします）', '休肝日の曜日を変えても、前の月のふりかえりは、その月に選んでいた曜日で数えます'] },
     { id: '2027-01-02', title: '休肝日の予定の振り返り', body: ['月のふりかえりに、休肝日の予定の曜日に休めた日の数が出ます', '予定の曜日に飲まずに過ごせた次の日は、アプリを開いたときに一言出ます'] },
     { id: '2027-01-01-6', title: '休肝日の曜日・ペースの一言・1年のまとめ', body: ['休肝日にする曜日を選べるようになりました（健康タブのいちばん下の「性別・体重・休肝日の目標を変える」から）', '選んだ曜日は、今週の丸に「予定」と出ます（夕方5時ごろに通知で知らせることもできます）', '曜日ごとの「休肝日にしやすい曜日」から、そのまま休肝日の曜日にできます', '飲んでいるペースが速めのときは、記録したときに一言出ます（1日1回まで）', '集計タブの「年」に、1年のまとめが出ます（1月のうちは、カレンダーの上からも開けます）'] },
@@ -4338,7 +4362,7 @@
   });
   // ---------- 分析 ----------
   const FEATURE_NAMES = {
-    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', shop_merge: 'お店をまとめる', wish: '行きたいお店', win_comment: '勝利のひとこと', split: '割り勘', cond: '翌朝の体調', plan_wday: '休肝日の曜日を決める', free_done: '休肝日にできた一言', cond_tag: '二日酔いの日にあったこと', pace_tip: 'ペースの一言', voice: '話して入力', voice_err: '話して入力（聞き取れず）', voice_reconnect: '話して入力（つなぎ直し）', voice_sr: '話して入力（聞き取りの記録）',
+    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', shop_merge: 'お店をまとめる', wish: '行きたいお店', win_comment: '勝利のひとこと', split: '割り勘', cond: '翌朝の体調', plan_wday: '休肝日の曜日を決める', free_done: '休肝日にできた一言', cond_tag: '二日酔いの日にあったこと', csv_cond: '翌朝の体調 CSV', pace_tip: 'ペースの一言', voice: '話して入力', voice_err: '話して入力（聞き取れず）', voice_reconnect: '話して入力（つなぎ直し）', voice_sr: '話して入力（聞き取りの記録）',
     body: '体の記録', review_img: 'ふりかえりの画像', csv_export: 'CSV 書き出し', csv_import: 'CSV 取り込み', news: 'お知らせを見る',
     settings: '設定を開く', fav_kinds: 'よく飲むお酒', theme: '見た目を変える',
   };
@@ -5159,6 +5183,17 @@
       rows.push([x.day, x.weight_kg, x.bp_high, x.bp_low, x.sleep_h, hv != null ? HANG[hv] : '']);
     });
     downloadCsv(`pintfit-body-${stamp()}.csv`, rows);
+  });
+  $('#csvCond').addEventListener('click', () => {
+    if (!S.conditions.size) { toast('記録がありません'); return; }
+    const map = byDayMap(S.drinks);
+    const rows = [['飲んだ日', '純アルコール(g)', '翌朝の二日酔い', 'あったこと', 'メモ']];
+    Array.from(S.conditions.keys()).sort().forEach((k) => {
+      const v = map.get(k), info = S.condInfo.get(k) || { tags: [], memo: '' };
+      rows.push([k, v ? Math.round(v.g * 10) / 10 : 0, HANG[S.conditions.get(k)], info.tags.join('・'), info.memo]);
+    });
+    track('csv_cond');
+    downloadCsv(`pintfit-condition-${stamp()}.csv`, rows);
   });
 
   // ---------- パスワードの変更 ----------
