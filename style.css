@@ -1244,3 +1244,5 @@ input[type="date"]::-webkit-date-and-time-value { text-align: left; }
 .google-row .link-btn.muted { color: var(--muted, #8a7866); }
 .google-row small { grid-row: 2; }
 .google-row small a { color: inherit; }
+.google-row .google-more { grid-row: 3; grid-column: 1 / -1; margin-top: 6px; }
+.google-row .google-more .link-btn { margin-left: 6px; }

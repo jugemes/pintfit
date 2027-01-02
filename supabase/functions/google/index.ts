@@ -11,7 +11,8 @@ const CORS = {
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
 };
 const APP_URL = 'https://jugemes.github.io/pintfit/';
-const SCOPE = 'https://www.googleapis.com/auth/googlehealth.sleep.readonly';
+// 睡眠と、安静時心拍数・心拍変動・体重（health_metrics_and_measurements）
+const SCOPE = ['sleep.readonly', 'health_metrics_and_measurements.readonly'].map((x) => `https://www.googleapis.com/auth/googlehealth.${x}`).join(' ');
 const HEALTH = 'https://health.googleapis.com/v4/users/me';
 
 type Env = { url: string; key: string };
@@ -101,7 +102,7 @@ export async function handle(req: Request, env: Env = serverEnv()): Promise<Resp
       await rest(env, 'google_links?on_conflict=user_id', {
         method: 'POST',
         headers: { Prefer: 'resolution=merge-duplicates' },
-        body: JSON.stringify({ user_id: st.user_id, refresh_token: rt, linked_at: new Date().toISOString(), synced_at: null }),
+        body: JSON.stringify({ user_id: st.user_id, refresh_token: rt, scopes: String(t.data.scope || ''), linked_at: new Date().toISOString(), synced_at: null }),
       });
       return back('ok');
     }
@@ -175,7 +176,43 @@ export async function handle(req: Request, env: Env = serverEnv()): Promise<Resp
         if (!page) break;
       }
       await rest(env, `google_links?user_id=eq.${me}`, { method: 'PATCH', body: JSON.stringify({ synced_at: new Date().toISOString() }) });
-      return json({ nights });
+      // 心拍・体重（許されていなければ飛ばす）
+      const auth = { Authorization: `Bearer ${t.data.access_token}`, Accept: 'application/json' };
+      const list = async (type: string, filter: string, key: string) => {
+        const out: Record<string, any>[] = [];
+        let pg = '';
+        for (let i = 0; i < 8; i++) {
+          const q = new URLSearchParams({ filter, pageSize: '100' });
+          if (pg) q.set('pageToken', pg);
+          const r = await fetch(`${HEALTH}/dataTypes/${type}/dataPoints?${q}`, { headers: auth });
+          if (!r.ok) return { ok: false, status: r.status, items: out };
+          const d = await r.json() as { dataPoints?: Record<string, any>[]; nextPageToken?: string };
+          (d.dataPoints || []).forEach((x) => { if (x[key]) out.push(x[key]); });
+          pg = d.nextPageToken || '';
+          if (!pg) break;
+        }
+        return { ok: true, status: 200, items: out };
+      };
+      const dateOf = (v: any): string => {
+        if (typeof v === 'string') return v.slice(0, 10);
+        if (v && v.year) return `${v.year}-${String(v.month).padStart(2, '0')}-${String(v.day).padStart(2, '0')}`;
+        return '';
+      };
+      const [rh, hv, wt] = await Promise.all([
+        list('daily-resting-heart-rate', `daily_resting_heart_rate.date >= "${from}"`, 'dailyRestingHeartRate'),
+        list('daily-heart-rate-variability', `daily_heart_rate_variability.date >= "${from}"`, 'dailyHeartRateVariability'),
+        list('weight', `weight.sample_time.civil_time >= "${from}T00:00:00"`, 'weight'),
+      ]);
+      const rhr = rh.items.map((x) => ({ date: dateOf(x.date), bpm: Number(x.beatsPerMinute) })).filter((x) => x.date && x.bpm > 0);
+      const hrv = hv.items.map((x) => ({ date: dateOf(x.date), ms: Number(x.averageHeartRateVariabilityMilliseconds) })).filter((x) => x.date && x.ms > 0);
+      const weights = wt.items.map((x) => {
+        const st = x.sampleTime || {};
+        const civ = st.civilTime && st.civilTime.date ? dateOf(st.civilTime.date) : '';
+        return { date: civ, time: st.physicalTime || '', offset: st.utcOffset || '', kg: Number(x.weightGrams) / 1000 };
+      }).filter((x) => x.kg > 0 && (x.date || x.time));
+      const missing = [rh, hv, wt].some((x) => x.status === 403);
+      const errs = [['rhr', rh], ['hrv', hv], ['weight', wt]].filter(([, x]) => !(x as { ok: boolean }).ok && (x as { status: number }).status !== 403).map(([k, x]) => `${k}_${(x as { status: number }).status}`);
+      return json({ nights, rhr, hrv, weights, missing, errs });
     }
     return json({ error: 'unknown' }, 400);
   } catch (e) {

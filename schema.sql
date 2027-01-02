@@ -2031,6 +2031,28 @@ revoke all on public.google_states from anon, authenticated;
 
 grant all on public.google_states to service_role;
 
+-- Fitbit から安静時心拍数・心拍変動・体重も入れる
+alter table public.body_logs add column if not exists rhr smallint;
+
+alter table public.body_logs drop constraint if exists body_logs_rhr_check;
+
+alter table public.body_logs add constraint body_logs_rhr_check check (rhr is null or rhr between 25 and 200);
+
+alter table public.body_logs add column if not exists hrv numeric(5,1);
+
+alter table public.body_logs drop constraint if exists body_logs_hrv_check;
+
+alter table public.body_logs add constraint body_logs_hrv_check check (hrv is null or hrv between 0 and 500);
+
+alter table public.body_logs add column if not exists weight_src text;
+
+alter table public.body_logs drop constraint if exists body_logs_weight_src_check;
+
+alter table public.body_logs add constraint body_logs_weight_src_check check (weight_src is null or weight_src in ('fitbit'));
+
+-- つないだときに Google が許した範囲（心拍も読めるか）
+alter table public.google_links add column if not exists scopes text;
+
 -- 連携が使えるか（鍵が入っているか）・みんなに出すか・自分が連携しているか
 create or replace function public.google_status()
 returns json
@@ -2041,6 +2063,7 @@ as $$
          and exists (select 1 from public.app_secrets s where s.name = 'google_client_secret' and s.value <> ''),
     'open', exists (select 1 from public.app_secrets s where s.name = 'google_open' and s.value = '1'),
     'linked', exists (select 1 from public.google_links g where g.user_id = (select auth.uid())),
+    'hr', exists (select 1 from public.google_links g where g.user_id = (select auth.uid()) and coalesce(g.scopes, '') like '%health_metrics_and_measurements%'),
     'linked_at', (select g.linked_at from public.google_links g where g.user_id = (select auth.uid())),
     'synced_at', (select g.synced_at from public.google_links g where g.user_id = (select auth.uid()))
   );
