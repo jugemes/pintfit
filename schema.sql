@@ -386,6 +386,51 @@ create policy "conditions_mfa" on public.day_conditions as restrictive for all t
 
 grant select, insert, update, delete on public.day_conditions to authenticated;
 
+-- 二日酔いの日のメモ（あったこと：寝不足・空きっ腹など、と、ひとこと）
+alter table public.day_conditions add column if not exists tags text[] not null default '{}';
+
+alter table public.day_conditions drop constraint if exists day_conditions_tags_check;
+
+alter table public.day_conditions add constraint day_conditions_tags_check check (cardinality(tags) <= 8);
+
+alter table public.day_conditions add column if not exists memo text not null default '';
+
+alter table public.day_conditions drop constraint if exists day_conditions_memo_check;
+
+alter table public.day_conditions add constraint day_conditions_memo_check check (char_length(memo) <= 100);
+
+-- 休肝日の曜日を変えた日（その日から、どの曜日を休肝日の予定にしていたか。前の月のふりかえりはその月の曜日で数える）
+create table if not exists public.free_wday_plans (
+  user_id   uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  from_day  date not null,
+  wdays     smallint[] not null default '{}' check (wdays <@ array[0,1,2,3,4,5,6]::smallint[]),
+  primary key (user_id, from_day)
+);
+
+alter table public.free_wday_plans enable row level security;
+
+drop policy if exists "free_plans_select_own" on public.free_wday_plans;
+
+drop policy if exists "free_plans_insert_own" on public.free_wday_plans;
+
+drop policy if exists "free_plans_update_own" on public.free_wday_plans;
+
+drop policy if exists "free_plans_delete_own" on public.free_wday_plans;
+
+drop policy if exists "free_plans_mfa" on public.free_wday_plans;
+
+create policy "free_plans_select_own" on public.free_wday_plans for select to authenticated using ((select auth.uid()) = user_id);
+
+create policy "free_plans_insert_own" on public.free_wday_plans for insert to authenticated with check ((select auth.uid()) = user_id);
+
+create policy "free_plans_update_own" on public.free_wday_plans for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+
+create policy "free_plans_delete_own" on public.free_wday_plans for delete to authenticated using ((select auth.uid()) = user_id);
+
+create policy "free_plans_mfa" on public.free_wday_plans as restrictive for all to authenticated using (public.mfa_ok()) with check (public.mfa_ok());
+
+grant select, insert, update, delete on public.free_wday_plans to authenticated;
+
 -- =========================================================
 -- ヘルスケアに送った量
 -- =========================================================
