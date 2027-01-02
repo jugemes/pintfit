@@ -1227,3 +1227,13 @@ input[type="date"]::-webkit-date-and-time-value { text-align: left; }
 /* あったことごとの二日酔い */
 .cr-cmp { padding: 6px 0 4px; border-top: 1px solid var(--hair, #eee); }
 .cr-cmp > p { margin: 4px 0 0; font-size: 14px; }
+
+/* 二日酔いの少ない順 */
+.shop-view { margin: 0 0 10px; }
+.hang-list { padding: 4px 14px; }
+.hang-row { display: grid; grid-template-columns: 28px 1fr auto; align-items: center; gap: 10px; width: 100%; padding: 12px 0; border: 0; border-bottom: 1px solid var(--hair, #eee); background: none; color: inherit; font: inherit; text-align: left; }
+.hang-no { font-weight: 800; color: var(--muted, #8a7866); text-align: center; }
+.hang-row .info { display: flex; flex-direction: column; min-width: 0; }
+.hang-row .info small { color: var(--muted, #8a7866); font-size: 12px; }
+.hang-rate { font-size: 18px; color: var(--green); }
+.hang-rate.bad { color: var(--amber-deep); }

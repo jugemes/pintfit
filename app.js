@@ -2,7 +2,7 @@
   'use strict';
 
   // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
-  const APP_V = '101';
+  const APP_V = '102';
   const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
   if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
 
@@ -3322,6 +3322,41 @@
   }
   // 「＋ 飲んだ」で入れた場所のうち、まだ評価していないお店（自宅などは除く）
   const HOME_RE = /^(自宅|家|うち|ウチ|実家|宅飲み|家飲み)$/;
+  // 二日酔いの少ない順（行った次の朝の体調を2日以上入れたお店を、割合で並べる。行った回数の多さでは決めない）
+  const HANG_MIN = 2;
+  function hangBoardHtml() {
+    const byId = new Map(S.shops.map((s) => [keyOf(s.name), s]));
+    const map = new Map();
+    S.drinks.forEach((r) => {
+      const k = keyOf(r.place);
+      if (!k || HOME_RE.test(r.place.trim())) return;
+      let v = map.get(k);
+      if (!v) { v = { name: r.place, days: new Set() }; map.set(k, v); }
+      v.days.add(r._day);
+    });
+    const rows = Array.from(map, ([k, v]) => {
+      const cd = Array.from(v.days).filter((d) => S.conditions.has(d));
+      const hit = cd.filter((d) => S.conditions.get(d) >= 1).length;
+      const shop = byId.get(k);
+      return { name: shop ? shop.name : v.name, shop, n: cd.length, hit, rate: cd.length ? hit / cd.length : 0 };
+    });
+    const ranked = rows.filter((r) => r.n >= HANG_MIN).sort((a, b) => a.rate - b.rate || b.n - a.n || a.name.localeCompare(b.name, 'ja'));
+    const few = rows.filter((r) => r.n < HANG_MIN).length;
+    const attr = (r) => (r.shop ? `data-shop="${esc(r.shop.id)}"` : `data-pending="${esc(r.name)}"`);
+    if (!ranked.length) return `<div class="card hang-list"><p class="h-note">行った次の朝の体調を2日以上入れたお店が、ここに並びます</p></div>`;
+    return '<div class="card hang-list">' + ranked.map((r, i) => `<button type="button" class="hang-row" ${attr(r)}>`
+      + `<span class="hang-no">${i + 1}</span><span class="info"><b>${esc(r.name)}</b><small>体調を入れた ${r.n}日のうち 二日酔い ${r.hit}日</small></span>`
+      + `<b class="hang-rate${r.rate >= 0.5 ? ' bad' : ''}">${Math.round(r.rate * 100)}%</b></button>`).join('')
+      + (few ? `<p class="h-note small">体調の記録が2日に足りないお店（${few}軒）は入れていません</p>` : '')
+      + '<p class="h-note small">はしごした日は、その日に行ったお店のどれにも数えています</p></div>';
+  }
+  $('#shopView').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-shop-view]');
+    if (!b) return;
+    S.shopView = b.dataset.shopView;
+    if (S.shopView === 'hang') track('shop_hang');
+    renderShops();
+  });
   function pendingShops() {
     const rated = new Set(S.shops.map((s) => keyOf(s.name)));
     const map = new Map();
@@ -3373,6 +3408,11 @@
 
     const shops = S.shops.map((s) => ({ ...s, avg: shopAvg(s) })).sort((a, b) => b.avg - a.avg || a.name.localeCompare(b.name, 'ja'));
     $('#tierBoard').innerHTML = tierBoardHtml(shops, true);
+    const hv = S.shopView === 'hang';
+    $$('[data-shop-view]').forEach((b) => b.classList.toggle('on', b.dataset.shopView === (hv ? 'hang' : 'tier')));
+    $('#tierBoard').hidden = hv;
+    $('#hangBoard').hidden = !hv;
+    if (hv) $('#hangBoard').innerHTML = hangBoardHtml();
 
     const cw = S.cWishes || [];
     const been = new Set(S.shops.map((s) => keyOf(s.name)));
@@ -3962,6 +4002,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2027-01-02-4', title: 'お店を二日酔いの少ない順に', body: ['お店ティア表の上で「二日酔いの少ない順」を選ぶと、行った次の朝に二日酔いになった割合の少ない順に並びます', 'よく行くお店ほど回数が多くなるので、回数ではなく割合で並べています（体調を2日以上入れたお店だけ）'] },
     { id: '2027-01-02-3', title: 'あったことごとの二日酔い・お店ごとの二日酔い', body: ['「あったこと」は、二日酔いがなかった日にもつけられます', 'つけた日が増えると、体調と量の関係に、寝不足の日とほかの日の二日酔いの割合が並びます（量の平均もいっしょに出ます）', 'お店の画面に、行った次の朝の二日酔いの割合が出ます', '設定から、翌朝の体調を CSV で書き出せます（あったこと・メモも入ります）'] },
     { id: '2027-01-02-2', title: '二日酔いの日のメモ・お店ごとの量', body: ['二日酔いを入れた日は、寝不足・空きっ腹などのあったことと、ひとことメモを残せます（体調と量の関係に、よくあったことが出ます）', 'お店の画面に、そのお店での1回あたりの量が出ます（ふだんより多めのお店はお知らせします）', '休肝日の曜日を変えても、前の月のふりかえりは、その月に選んでいた曜日で数えます'] },
     { id: '2027-01-02', title: '休肝日の予定の振り返り', body: ['月のふりかえりに、休肝日の予定の曜日に休めた日の数が出ます', '予定の曜日に飲まずに過ごせた次の日は、アプリを開いたときに一言出ます'] },
@@ -4362,7 +4403,7 @@
   });
   // ---------- 分析 ----------
   const FEATURE_NAMES = {
-    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', shop_merge: 'お店をまとめる', wish: '行きたいお店', win_comment: '勝利のひとこと', split: '割り勘', cond: '翌朝の体調', plan_wday: '休肝日の曜日を決める', free_done: '休肝日にできた一言', cond_tag: '二日酔いの日にあったこと', csv_cond: '翌朝の体調 CSV', pace_tip: 'ペースの一言', voice: '話して入力', voice_err: '話して入力（聞き取れず）', voice_reconnect: '話して入力（つなぎ直し）', voice_sr: '話して入力（聞き取りの記録）',
+    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', shop_merge: 'お店をまとめる', wish: '行きたいお店', win_comment: '勝利のひとこと', split: '割り勘', cond: '翌朝の体調', plan_wday: '休肝日の曜日を決める', free_done: '休肝日にできた一言', cond_tag: '二日酔いの日にあったこと', csv_cond: '翌朝の体調 CSV', shop_hang: '二日酔いの少ない順', pace_tip: 'ペースの一言', voice: '話して入力', voice_err: '話して入力（聞き取れず）', voice_reconnect: '話して入力（つなぎ直し）', voice_sr: '話して入力（聞き取りの記録）',
     body: '体の記録', review_img: 'ふりかえりの画像', csv_export: 'CSV 書き出し', csv_import: 'CSV 取り込み', news: 'お知らせを見る',
     settings: '設定を開く', fav_kinds: 'よく飲むお酒', theme: '見た目を変える',
   };
