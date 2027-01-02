@@ -1993,6 +1993,112 @@ revoke all on function public.voice_begin(uuid) from public, anon, authenticated
 grant execute on function public.voice_begin(uuid) to service_role;
 
 -- =========================================================
+-- Fitbit の睡眠（Google Health API）
+-- 鍵（クライアント ID・シークレット）と、各自の連携の鍵（refresh token）はアプリからは誰も読めない。Edge Function「google」だけが使う
+-- =========================================================
+
+-- 睡眠をどこから入れたか（fitbit のときは、読み込み直したら上書きする。自分で入れた睡眠は上書きしない）
+alter table public.body_logs add column if not exists sleep_src text;
+
+alter table public.body_logs drop constraint if exists body_logs_sleep_src_check;
+
+alter table public.body_logs add constraint body_logs_sleep_src_check check (sleep_src is null or sleep_src in ('fitbit'));
+
+-- 各自の連携（アプリからは読めない。連携しているかどうかは google_status() で見る）
+create table if not exists public.google_links (
+  user_id        uuid primary key references auth.users(id) on delete cascade,
+  refresh_token  text not null,
+  linked_at      timestamptz not null default now(),
+  synced_at      timestamptz
+);
+
+alter table public.google_links enable row level security;
+
+revoke all on public.google_links from anon, authenticated;
+
+grant all on public.google_links to service_role;
+
+-- 連携の途中の合言葉（15分で使えなくなる）
+create table if not exists public.google_states (
+  nonce       text primary key,
+  user_id     uuid not null references auth.users(id) on delete cascade,
+  created_at  timestamptz not null default now()
+);
+
+alter table public.google_states enable row level security;
+
+revoke all on public.google_states from anon, authenticated;
+
+grant all on public.google_states to service_role;
+
+-- 連携が使えるか（鍵が入っているか）と、自分が連携しているか
+create or replace function public.google_status()
+returns json
+language sql stable security definer set search_path = ''
+as $$
+  select json_build_object(
+    'ready', exists (select 1 from public.app_secrets s where s.name = 'google_client_id' and s.value <> '')
+         and exists (select 1 from public.app_secrets s where s.name = 'google_client_secret' and s.value <> ''),
+    'linked', exists (select 1 from public.google_links g where g.user_id = (select auth.uid())),
+    'linked_at', (select g.linked_at from public.google_links g where g.user_id = (select auth.uid())),
+    'synced_at', (select g.synced_at from public.google_links g where g.user_id = (select auth.uid()))
+  );
+$$;
+
+revoke all on function public.google_status() from public, anon;
+
+grant execute on function public.google_status() to authenticated;
+
+-- 管理者が鍵を入れる・消す（両方空で消す）
+create or replace function public.admin_set_google(p_id text, p_secret text)
+returns boolean
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if not public.is_admin() then raise exception 'not_admin' using errcode = '42501'; end if;
+  if coalesce(btrim(p_id), '') = '' and coalesce(btrim(p_secret), '') = '' then
+    delete from public.app_secrets where name in ('google_client_id', 'google_client_secret');
+    perform public.admin_log_add('Fitbit 連携の鍵を消す', 'Google');
+    return false;
+  end if;
+  if coalesce(btrim(p_id), '') = '' or coalesce(btrim(p_secret), '') = '' then
+    raise exception 'need_both' using errcode = '22023';
+  end if;
+  insert into public.app_secrets (name, value, updated_at) values
+    ('google_client_id', btrim(p_id), now()), ('google_client_secret', btrim(p_secret), now())
+  on conflict (name) do update set value = excluded.value, updated_at = now();
+  perform public.admin_log_add('Fitbit 連携の鍵を入れる', 'Google');
+  return true;
+end;
+$$;
+
+revoke all on function public.admin_set_google(text, text) from public, anon;
+
+grant execute on function public.admin_set_google(text, text) to authenticated;
+
+-- Edge Function から呼ぶ：鍵を返す（利用停止の人には返さない）
+create or replace function public.google_keys(p_user uuid)
+returns json
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  i text;
+  s text;
+begin
+  if exists (select 1 from public.suspended_users u where u.user_id = p_user) then return null; end if;
+  select value into i from public.app_secrets where name = 'google_client_id';
+  select value into s from public.app_secrets where name = 'google_client_secret';
+  if coalesce(i, '') = '' or coalesce(s, '') = '' then return null; end if;
+  delete from public.google_states where created_at < now() - interval '15 minutes';
+  return json_build_object('id', i, 'secret', s);
+end;
+$$;
+
+revoke all on function public.google_keys(uuid) from public, anon, authenticated;
+
+grant execute on function public.google_keys(uuid) to service_role;
+
+-- =========================================================
 -- SQL の準備状況（管理者メニューに出す）
 -- =========================================================
 

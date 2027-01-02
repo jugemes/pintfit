@@ -2,7 +2,7 @@
   'use strict';
 
   // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
-  const APP_V = '102';
+  const APP_V = '103';
   const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
   if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
 
@@ -363,7 +363,7 @@
   async function setUser(user) {
     if (!user) {
       S.user = null;
-      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false; S.conditions = new Map(); S.condInfo = new Map(); S.freePlans = []; S.tagDay = null; S.hkSent = {}; S.hkRemote = false; S.body = []; S.wishes = []; S.cWishes = null; S.comm = null; S.wins = null; S.commAt = 0; S.winCmts = new Map(); S.ready = {}; S.ann = []; S.favKinds = []; S.pushRows = []; S.commWeek = null; S.commEnd = null; S.commSel = null; S.offlineView = false; S.loaded = false;
+      S.drinks = []; S.shops = []; S.reviews = []; S.profile = null; S.publicTiers = []; S.isAdmin = false; S.conditions = new Map(); S.condInfo = new Map(); S.freePlans = []; S.tagDay = null; S.hkSent = {}; S.hkRemote = false; S.body = []; S.google = null; S.wishes = []; S.cWishes = null; S.comm = null; S.wins = null; S.commAt = 0; S.winCmts = new Map(); S.ready = {}; S.ann = []; S.favKinds = []; S.pushRows = []; S.commWeek = null; S.commEnd = null; S.commSel = null; S.offlineView = false; S.loaded = false;
       $('#outboxBar').hidden = true;
       $('#authPw').value = '';
       closeSheets();
@@ -1640,6 +1640,7 @@
     await loadAdmin();
     renderAll();
     freeDoneTip();
+    loadGoogle();
     loadCommunity(true);
   }
   // 管理者かどうかは Supabase 側（admins テーブル）で決まる。画面からは変えられない
@@ -2319,6 +2320,7 @@
       return;
     }
     track('cond', String(lv));
+    await autoSleepTag(day);
     S.tagDay = fromBanner ? day : null;
     renderAskBanner();
     const d = parseYmd(day);
@@ -4002,6 +4004,7 @@
   // ---------- お知らせ ----------
   // 新しいものを上に足す。id は日付＋連番
   const NEWS = [
+    { id: '2027-01-02-5', title: 'Fitbit の睡眠を読み込めるように', body: ['健康タブの体の記録で「Fitbit の睡眠」をつなぐと、眠っていた時間が体の記録に入ります', '飲んだ次の朝の睡眠が6時間より短いときは、翌朝の体調の「あったこと」に寝不足が入ります（外せば入れ直しません）'] },
     { id: '2027-01-02-4', title: 'お店を二日酔いの少ない順に', body: ['お店ティア表の上で「二日酔いの少ない順」を選ぶと、行った次の朝に二日酔いになった割合の少ない順に並びます', 'よく行くお店ほど回数が多くなるので、回数ではなく割合で並べています（体調を2日以上入れたお店だけ）'] },
     { id: '2027-01-02-3', title: 'あったことごとの二日酔い・お店ごとの二日酔い', body: ['「あったこと」は、二日酔いがなかった日にもつけられます', 'つけた日が増えると、体調と量の関係に、寝不足の日とほかの日の二日酔いの割合が並びます（量の平均もいっしょに出ます）', 'お店の画面に、行った次の朝の二日酔いの割合が出ます', '設定から、翌朝の体調を CSV で書き出せます（あったこと・メモも入ります）'] },
     { id: '2027-01-02-2', title: '二日酔いの日のメモ・お店ごとの量', body: ['二日酔いを入れた日は、寝不足・空きっ腹などのあったことと、ひとことメモを残せます（体調と量の関係に、よくあったことが出ます）', 'お店の画面に、そのお店での1回あたりの量が出ます（ふだんより多めのお店はお知らせします）', '休肝日の曜日を変えても、前の月のふりかえりは、その月に選んでいた曜日で数えます'] },
@@ -4403,7 +4406,7 @@
   });
   // ---------- 分析 ----------
   const FEATURE_NAMES = {
-    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', shop_merge: 'お店をまとめる', wish: '行きたいお店', win_comment: '勝利のひとこと', split: '割り勘', cond: '翌朝の体調', plan_wday: '休肝日の曜日を決める', free_done: '休肝日にできた一言', cond_tag: '二日酔いの日にあったこと', csv_cond: '翌朝の体調 CSV', shop_hang: '二日酔いの少ない順', pace_tip: 'ペースの一言', voice: '話して入力', voice_err: '話して入力（聞き取れず）', voice_reconnect: '話して入力（つなぎ直し）', voice_sr: '話して入力（聞き取りの記録）',
+    record: '記録する', edit: '記録を直す', plus1: '＋1', like: '勝った人に ❤️', push_on: '通知を受け取る', shop: 'お店を評価', shop_merge: 'お店をまとめる', wish: '行きたいお店', win_comment: '勝利のひとこと', split: '割り勘', cond: '翌朝の体調', plan_wday: '休肝日の曜日を決める', free_done: '休肝日にできた一言', cond_tag: '二日酔いの日にあったこと', csv_cond: '翌朝の体調 CSV', shop_hang: '二日酔いの少ない順', google_link: 'Fitbit 連携', google_sync: 'Fitbit の睡眠を読む', pace_tip: 'ペースの一言', voice: '話して入力', voice_err: '話して入力（聞き取れず）', voice_reconnect: '話して入力（つなぎ直し）', voice_sr: '話して入力（聞き取りの記録）',
     body: '体の記録', review_img: 'ふりかえりの画像', csv_export: 'CSV 書き出し', csv_import: 'CSV 取り込み', news: 'お知らせを見る',
     settings: '設定を開く', fav_kinds: 'よく飲むお酒', theme: '見た目を変える',
   };
@@ -4529,6 +4532,9 @@
             + `<small>${d.getMonth() + 1}/${d.getDate()} ${hm(d)}・${esc(r.admin_email || '')}</small></div>`; }).join('') + '</div>'
           : '<p class="empty card">まだありません</p>';
       }).catch((e) => { $('#adminLogs').innerHTML = /schema\.sql/.test(String(e && e.message)) ? adminFail(new Error('Supabase で schema.sql の全文を実行すると見られます')) : adminFail(e); }),
+      Promise.resolve(sb.rpc('google_status')).then((r) => {
+        $('#googleKeyState').textContent = r && r.data && r.data.ready ? '入っています' : 'まだ入っていません';
+      }, () => {}),
       refreshVoiceReady().then((on) => {
         $('#voiceKeyState').textContent = on ? '入っています（iPhone は録音して文字にします）' : 'まだ入っていません（iPhone は開いて1回だけ話せます）';
       }),
@@ -4549,6 +4555,20 @@
     S.voiceServer = !!data;
     $('#voiceKeyState').textContent = data ? '入れました（iPhone は録音して文字にします）' : '消しました';
   }
+  async function saveGoogleKey(del) {
+    const id = del ? '' : $('#googleIdInput').value.trim();
+    const sec = del ? '' : $('#googleSecretInput').value.trim();
+    if (!del && !/\.apps\.googleusercontent\.com$/.test(id)) { $('#googleKeyState').textContent = '….apps.googleusercontent.com で終わる ID を貼ってください'; return; }
+    if (!del && sec.length < 10) { $('#googleKeyState').textContent = 'シークレットを貼ってください'; return; }
+    if (del && !confirm('Fitbit 連携の鍵を消しますか？\nみんなの連携が使えなくなります')) return;
+    const { data, error } = await sb.rpc('admin_set_google', { p_id: id, p_secret: sec });
+    if (error) { $('#googleKeyState').textContent = msg(error); return; }
+    $('#googleIdInput').value = ''; $('#googleSecretInput').value = '';
+    $('#googleKeyState').textContent = data ? '入れました（健康タブの体の記録に「Fitbit の睡眠」が出ます）' : '消しました';
+    loadGoogle();
+  }
+  $('#googleKeySave').addEventListener('click', () => saveGoogleKey(false));
+  $('#googleKeyDel').addEventListener('click', () => saveGoogleKey(true));
   $('#voiceKeySave').addEventListener('click', () => saveVoiceKey(false));
   $('#voiceKeyDel').addEventListener('click', () => saveVoiceKey(true));
   // 登録者の一覧
@@ -4907,10 +4927,131 @@
 
   // ---------- 体の記録（体重・血圧・睡眠） ----------
   // 睡眠は「その日の朝までの睡眠」。前の日に飲んだかどうかで比べる
+  // Fitbit の睡眠（Google Health API・サーバーの google 関数を通す）
+  const SHORT_SLEEP_H = 6;
+  async function googleCall(a, body) {
+    const { data: { session } } = await sb.auth.getSession();
+    const res = await fetch(`${cfg.url}/functions/v1/google?a=${a}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${session ? session.access_token : ''}`, apikey: cfg.key, 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}),
+    });
+    return res.json().catch(() => ({ error: `http_${res.status}` }));
+  }
+  const GOOGLE_BACK = {
+    ok: 'Fitbit とつなぎました', cancel: 'Fitbit の連携をやめました', expired: '時間がたったので、もう一度つないでください',
+    not_linked: 'Google Health アプリで Fitbit のアカウントを Google に移してから、もう一度つないでください',
+    not_ready: 'まだ Fitbit の連携の準備ができていません', error: 'Fitbit とつなげませんでした',
+  };
+  async function loadGoogle() {
+    const q = new URLSearchParams(location.search).get('google');
+    if (q) {
+      history.replaceState(null, '', location.pathname);
+      toast(GOOGLE_BACK[q] || GOOGLE_BACK.error);
+      if (q === 'ok') track('google_link');
+    }
+    let r = null;
+    try { r = await sb.rpc('google_status'); } catch (_) { r = null; }
+    S.google = r && !r.error && r.data ? r.data : null;
+    renderAll();
+    if (!S.google || !S.google.linked) return;
+    const last = S.google.synced_at ? new Date(S.google.synced_at).getTime() : 0;
+    if (q === 'ok' || Date.now() - last > 3 * 3600e3) syncSleep(false);
+  }
+  // 起きた日（その土地の日付）ごとに、メインの睡眠の「眠っていた時間」を足す
+  function sleepByDay(nights) {
+    const out = new Map();
+    (nights || []).forEach((n) => {
+      if (!n || !n.end || n.main === false) return;
+      const m = /^(-?\d+(?:\.\d+)?)s$/.exec(n.endOffset || '');
+      const off = m ? Number(m[1]) * 1000 : 9 * 3600e3;
+      const day = new Date(new Date(n.end).getTime() + off).toISOString().slice(0, 10);
+      const min = Number(n.asleep) || Number(n.inBed) || 0;
+      if (min > 0) out.set(day, (out.get(day) || 0) + min);
+    });
+    return out;
+  }
+  let sleepBusy = false;
+  async function syncSleep(manual) {
+    if (sleepBusy || !S.user) return;
+    sleepBusy = true;
+    try {
+      const last = S.body.filter((x) => x.sleep_src === 'fitbit').map((x) => x.day).pop();
+      const from = addDays(last && last > addDays(todayKey(), -30) ? last : todayKey(), last ? -2 : -30);
+      const out = await googleCall('sleep', { from });
+      if (out.error) {
+        if (out.error === 'relink') { S.google = { ...(S.google || {}), linked: false }; renderAll(); if (manual) toast('Fitbit の連携が切れたので、もう一度つないでください'); }
+        else if (out.error === 'not_linked_health') toast(GOOGLE_BACK.not_linked);
+        else if (manual) toast('Fitbit の睡眠を読めませんでした');
+        track('google_err', String(out.error).slice(0, 40));
+        return;
+      }
+      const map = sleepByDay(out.nights);
+      const rows = [];
+      map.forEach((min, day) => {
+        const h = Math.round((min / 60) * 10) / 10;
+        if (!(h > 0 && h <= 24)) return;
+        const rec = S.body.find((x) => x.day === day);
+        if (rec && rec.sleep_h != null && rec.sleep_src !== 'fitbit') return;
+        if (rec && rec.sleep_src === 'fitbit' && Number(rec.sleep_h) === h) return;
+        rows.push({ user_id: S.user.id, day, sleep_h: h, sleep_src: 'fitbit', updated_at: new Date().toISOString() });
+      });
+      if (rows.length) {
+        const { data, error } = await sb.from('body_logs').upsert(rows, { onConflict: 'user_id,day' }).select();
+        if (error) { if (manual) toast(msg(error)); return; }
+        const got = new Map((data && data.length ? data : rows).map((x) => [x.day, x]));
+        S.body = S.body.filter((x) => !got.has(x.day)).concat(Array.from(got.values())).sort((x, y) => x.day.localeCompare(y.day));
+      }
+      S.google = { ...(S.google || {}), linked: true, synced_at: new Date().toISOString() };
+      for (const d of Array.from(S.conditions.keys())) await autoSleepTag(d);
+      track('google_sync', String(rows.length));
+      renderAll();
+      if (manual) toast(rows.length ? `Fitbit の睡眠を${rows.length}日分入れました` : 'Fitbit の睡眠は最新です');
+    } catch (_) {
+      if (manual) toast('Fitbit の睡眠を読めませんでした');
+    } finally {
+      sleepBusy = false;
+    }
+  }
+  // 飲んだ日の次の朝、Fitbit の睡眠が短ければ「寝不足」を入れる（1日1回だけ。自分で外したら入れ直さない）
+  async function autoSleepTag(day) {
+    if (!S.user || !S.conditions.has(day)) return;
+    const next = S.body.find((x) => x.day === addDays(day, 1));
+    if (!next || next.sleep_src !== 'fitbit' || !(Number(next.sleep_h) < SHORT_SLEEP_H)) return;
+    const key = `pintfit:autoSleep:${S.user.id}`;
+    let done = [];
+    try { done = JSON.parse(localStorage.getItem(key) || '[]'); } catch (_) { done = []; }
+    if (done.includes(day)) return;
+    const info = S.condInfo.get(day) || { tags: [], memo: '' };
+    done.push(day);
+    localStorage.setItem(key, JSON.stringify(done.slice(-120)));
+    if (info.tags.includes('寝不足')) return;
+    await saveCondInfo(day, { tags: info.tags.concat('寝不足') });
+  }
+  function googleRowHtml() {
+    const g = S.google;
+    if (!g || !g.ready) return '';
+    if (!g.linked) return '<div class="h-row google-row"><span>Fitbit の睡眠</span><button type="button" class="link-btn" id="googleLink">つなぐ</button></div>';
+    const t = g.synced_at ? new Date(g.synced_at) : null;
+    return `<div class="h-row google-row"><span>Fitbit の睡眠</span><small>${t ? `${t.getMonth() + 1}/${t.getDate()} ${hm(t)} に読みました` : 'つないであります'}</small>`
+      + '<button type="button" class="link-btn" id="googleSync">読む</button><button type="button" class="link-btn muted" id="googleUnlink">やめる</button></div>';
+  }
+  document.addEventListener('click', async (ev) => {
+    if (ev.target.closest('#googleLink')) {
+      const out = await googleCall('start');
+      if (out.url) location.href = out.url; else toast(out.error === 'not_ready' ? GOOGLE_BACK.not_ready : GOOGLE_BACK.error);
+    } else if (ev.target.closest('#googleSync')) {
+      syncSleep(true);
+    } else if (ev.target.closest('#googleUnlink')) {
+      if (!confirm('Fitbit の連携をやめますか？\n入れた睡眠の記録は残ります')) return;
+      await googleCall('unlink');
+      S.google = { ...(S.google || {}), linked: false, synced_at: null };
+      renderAll();
+      toast('Fitbit の連携をやめました');
+    }
+  });
   function bodySectionHtml(map) {
     if (!can('body')) return '';
     let html = '<h2 class="sec-title">体の記録<button type="button" class="link-btn sec-act" id="bodyAdd">記録する</button></h2><div class="card health-card">';
-    if (!S.body.length) return html + '<p class="h-note">まだ記録がありません</p></div>';
+    if (!S.body.length) return html + '<p class="h-note">まだ記録がありません</p>' + googleRowHtml() + '</div>';
     const lastOf = (k) => { for (let i = S.body.length - 1; i >= 0; i--) if (S.body[i][k] != null) return S.body[i]; return null; };
     const w = lastOf('weight_kg');
     const bp = lastOf('bp_high');
@@ -4930,8 +5071,9 @@
       const av = (a) => Math.round((a.reduce((t, x) => t + Number(x.sleep_h), 0) / a.length) * 10) / 10;
       html += `<div class="h-row"><span>飲んだ翌朝の睡眠</span><b>${av(after)}時間</b><small>飲まなかった翌朝 ${av(notAfter)}時間</small></div>`;
     }
+    html += googleRowHtml();
     html += '<div class="body-list">' + S.body.slice(-7).reverse().map((x) => `<button type="button" class="body-item" data-body="${x.day}"><span>${mdk(x.day)}</span>`
-      + `<small>${[x.weight_kg != null ? Number(x.weight_kg) + 'kg' : '', x.bp_high != null ? `${x.bp_high}/${x.bp_low != null ? x.bp_low : '—'}` : '', x.sleep_h != null ? Number(x.sleep_h) + '時間' : ''].filter(Boolean).join('・')}</small></button>`).join('') + '</div>';
+      + `<small>${[x.weight_kg != null ? Number(x.weight_kg) + 'kg' : '', x.bp_high != null ? `${x.bp_high}/${x.bp_low != null ? x.bp_low : '—'}` : '', x.sleep_h != null ? Number(x.sleep_h) + '時間' + (x.sleep_src === 'fitbit' ? '（Fitbit）' : '') : ''].filter(Boolean).join('・')}</small></button>`).join('') + '</div>';
     return html + '</div>';
   }
   function openBody(day) {
@@ -4970,6 +5112,8 @@
     const btn = $('#bodySave');
     btn.disabled = true;
     try {
+      const old = S.body.find((x) => x.day === day);
+      if (S.google && S.google.linked) row.sleep_src = old && old.sleep_src === 'fitbit' && row.sleep_h != null && Number(old.sleep_h) === row.sleep_h ? 'fitbit' : null;
       const { data, error } = await sb.from('body_logs')
         .upsert({ user_id: S.user.id, day, ...row, updated_at: new Date().toISOString() }, { onConflict: 'user_id,day' })
         .select().single();

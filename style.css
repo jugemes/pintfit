@@ -1237,3 +1237,9 @@ input[type="date"]::-webkit-date-and-time-value { text-align: left; }
 .hang-row .info small { color: var(--muted, #8a7866); font-size: 12px; }
 .hang-rate { font-size: 18px; color: var(--green); }
 .hang-rate.bad { color: var(--amber-deep); }
+
+/* Fitbit の睡眠 */
+.google-row { grid-template-columns: 1fr auto auto; align-items: center; }
+.google-row .link-btn { margin-left: 14px; }
+.google-row .link-btn.muted { color: var(--muted, #8a7866); }
+.google-row small { grid-row: 2; }
