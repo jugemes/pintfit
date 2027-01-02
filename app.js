@@ -2,7 +2,7 @@
   'use strict';
 
   // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
-  const APP_V = '105';
+  const APP_V = '106';
   const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
   if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
 
@@ -5060,7 +5060,8 @@
     const g = S.google;
     if (!g || !g.ready) return '';
     if (!g.linked && !g.open && !S.isAdmin) return '';
-    if (!g.linked) return '<div class="h-row google-row"><span>Fitbit の睡眠</span><button type="button" class="link-btn" id="googleLink">つなぐ</button></div>';
+    if (!g.linked) return '<div class="h-row google-row"><span>Fitbit の睡眠</span><button type="button" class="link-btn" id="googleLink">つなぐ</button>'
+      + '<small>睡眠時間だけを読んで体の記録に入れます（<a href="https://pintfit.jugemes.com/privacy/" target="_blank" rel="noopener">扱いについて</a>）</small></div>';
     const t = g.synced_at ? new Date(g.synced_at) : null;
     return `<div class="h-row google-row"><span>Fitbit の睡眠</span><small>${t ? `${t.getMonth() + 1}/${t.getDate()} ${hm(t)} に読みました` : 'つないであります'}</small>`
       + '<button type="button" class="link-btn" id="googleSync">読む</button><button type="button" class="link-btn muted" id="googleUnlink">やめる</button></div>';
