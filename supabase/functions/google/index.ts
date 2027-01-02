@@ -201,7 +201,8 @@ export async function handle(req: Request, env: Env = serverEnv()): Promise<Resp
       const [rh, hv, wt] = await Promise.all([
         list('daily-resting-heart-rate', `daily_resting_heart_rate.date >= "${from}"`, 'dailyRestingHeartRate'),
         list('daily-heart-rate-variability', `daily_heart_rate_variability.date >= "${from}"`, 'dailyHeartRateVariability'),
-        list('weight', `weight.sample_time.civil_time >= "${from}T00:00:00"`, 'weight'),
+        // 体重は毎日は測らないので、90日前から見る
+        list('weight', `weight.sample_time.civil_time >= "${new Date(Math.min(Date.parse(from + 'T00:00:00Z'), Date.now() - 90 * 864e5)).toISOString().slice(0, 10)}T00:00:00"`, 'weight'),
       ]);
       const rhr = rh.items.map((x) => ({ date: dateOf(x.date), bpm: Number(x.beatsPerMinute) })).filter((x) => x.date && x.bpm > 0);
       const hrv = hv.items.map((x) => ({ date: dateOf(x.date), ms: Number(x.averageHeartRateVariabilityMilliseconds) })).filter((x) => x.date && x.ms > 0);

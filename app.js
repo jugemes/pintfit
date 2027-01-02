@@ -2,7 +2,7 @@
   'use strict';
 
   // 画面（index.html）が指している版と、このファイルの版がずれていたら、読み直して合わせる
-  const APP_V = '109';
+  const APP_V = '110';
   const tagV = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/) || [])[1];
   if (tagV && tagV !== APP_V) { if (window.__pfFail) window.__pfFail(); return; }
 
@@ -4992,7 +4992,8 @@
     if (sleepBusy || !S.user) return;
     sleepBusy = true;
     try {
-      const fixKey = `pintfit:sleepDay2:${S.user.id}`;
+      // 読むものが増えたときは、一度だけ30日分を読み直す
+      const fixKey = `pintfit:gfull3:${S.user.id}`;
       const full = !localStorage.getItem(fixKey);
       const last = full ? null : S.body.filter((x) => x.sleep_src === 'fitbit').map((x) => x.day).pop();
       const from = addDays(last && last > addDays(todayKey(), -30) ? last : todayKey(), last ? -2 : -30);
